@@ -68,3 +68,5 @@ pub mod pose;
 pub mod secondary;
 
 pub mod hair;
+
+pub mod board_visual;
