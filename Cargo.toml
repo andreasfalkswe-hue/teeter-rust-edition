@@ -8,7 +8,7 @@ default = []
 renderer = ["dep:bevy"]
 
 [dependencies]
-bevy = { version = "=0.16.1", optional = true, default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_scene", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "bevy_animation", "bevy_log", "png", "webgl2", "x11", "tonemapping_luts"] }
+bevy = { version = "=0.16.1", optional = true, default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_scene", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gltf", "animation", "bevy_log", "png", "webgl2", "x11", "tonemapping_luts"] }
 
 [[bin]]
 name = "teeter-rust-edition"

@@ -69,7 +69,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: r002-rig-wasm
-      - run: cargo build --release --target wasm32-unknown-unknown --features renderer --bin rig-preview
+      - run: |
+          cargo tree --target wasm32-unknown-unknown --features renderer -e features -i bevy_gltf | tee /tmp/gltf-features.txt
+          grep -F 'bevy_gltf feature "bevy_animation"' /tmp/gltf-features.txt
+          cargo build --release --target wasm32-unknown-unknown --features renderer --bin rig-preview
       - run: |
           VERSION=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"]=="wasm-bindgen"))')
           cargo install wasm-bindgen-cli --version "$VERSION" --locked

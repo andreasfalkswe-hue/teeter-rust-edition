@@ -4,7 +4,7 @@ use bevy::{prelude::*,scene::SceneInstanceReady,gltf::GltfAssetLabel,core_pipeli
 fn main(){
  App::new().insert_resource(ClearColor(Color::srgb_u8(16,19,25)))
  .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
- .add_plugins(DefaultPlugins.set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
+ .add_plugins(DefaultPlugins.set(AssetPlugin{meta_check:bevy::asset::AssetMetaCheck::Never,..default()}).set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
  .add_systems(Startup,setup).add_systems(Update,verify_motion).run();
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>,mut graphs:ResMut<Assets<AnimationGraph>>){

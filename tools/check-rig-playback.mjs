@@ -3,11 +3,12 @@ const b=await chromium.launch({args:['--enable-webgl','--use-angle=swiftshader',
 try{
  const p=await b.newPage({viewport:{width:390,height:844}}),messages=[],errors=[];
  p.on('console',m=>{messages.push(m.text());if(m.type()==='error')console.log(m.text());});
+ p.on('response',r=>{if(r.status()>=400)console.log('HTTP '+r.status()+' '+r.url());});
  p.on('pageerror',e=>{if(!String(e).includes('Using exceptions for control flow'))errors.push(String(e));});
  await p.goto('http://127.0.0.1:8766/');
  const end=Date.now()+180000;
  while(!messages.some(m=>m.includes('TEETER_RIG_MOVING'))&&Date.now()<end){await p.waitForTimeout(500);if(errors.length)throw Error(errors.join('\n'));}
- assert.ok(messages.some(m=>/TEETER_RIG_PLAYERS [1-9]/.test(m)),'No actual Bevy animation player');
+ assert.ok(messages.some(m=>/TEETER_RIG_PLAYERS [1-9]/.test(m)),'No actual Bevy animation player: '+messages.slice(-40).join('\n'));
  assert.ok(messages.some(m=>m.includes('TEETER_RIG_MOVING')),messages.slice(-20).join('\n'));
  fs.mkdirSync('reports',{recursive:true});
  const images=[];
