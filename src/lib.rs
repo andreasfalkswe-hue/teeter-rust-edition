@@ -76,3 +76,6 @@ pub mod environment;
 pub mod game_camera;
 
 pub mod scoring;
+
+pub mod preferences;
+pub mod audio_synth;
