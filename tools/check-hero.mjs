@@ -8,8 +8,8 @@ try{
  await p.goto('http://127.0.0.1:8766/');await wait('TEETER_HERO_STAGE');await wait('TEETER_LIVE_READY');await wait('TEETER_POSE_REFERENCE');await p.locator('#startHero').waitFor({state:'visible'});
  assert.equal(await p.locator('#timer').innerText(),'60');assert.ok(!messages.some(m=>m.includes('TEETER_LIVE_AIR')));
  async function layout(){const r=await p.evaluate(()=>{const c=document.querySelector('#game'),s=document.querySelector('#stage'),a=c.getBoundingClientRect(),b=s.getBoundingClientRect();return {cw:a.width,ch:a.height,x:a.x,y:a.y,sw:b.width,sh:b.height,ww:innerWidth,wh:innerHeight,pw:c.width,ph:c.height,scroll:document.documentElement.scrollWidth};});
-  assert.ok(Math.abs(r.cw-r.sw)<2&&Math.abs(r.ch-r.sh)<2&&Math.abs(r.sw-r.ww)<2&&Math.abs(r.sh-r.wh)<3&&Math.abs(r.x)<2&&Math.abs(r.y)<2,'CSS viewport mismatch '+JSON.stringify(r));assert.ok(Math.abs(r.pw/r.ph-r.cw/r.ch)<0.035,'physical canvas aspect mismatch '+JSON.stringify(r));assert.ok(r.scroll<=r.ww+1);console.log('TEETER_HERO_LAYOUT '+JSON.stringify(r));return r;}
- await p.waitForFunction(()=>{const c=document.querySelector('#game');return Math.abs(c.width/c.height-c.clientWidth/c.clientHeight)<0.035},null,{timeout:120000});
+  assert.ok(Math.abs(r.cw-r.sw)<2&&Math.abs(r.ch-r.sh)<2&&Math.abs(r.sw-r.ww)<2&&Math.abs(r.sh-r.wh)<3&&Math.abs(r.x)<2&&Math.abs(r.y)<2,'CSS viewport mismatch '+JSON.stringify(r));assert.ok(Math.abs(r.pw/r.ph-r.cw/r.ch)<0.035,'physical canvas aspect mismatch '+JSON.stringify(r));assert.ok(r.scroll<=r.ww+1);assert.ok(Math.abs(r.pw/r.cw-1.0125)<0.12&&Math.abs(r.ph/r.ch-1.0125)<0.12,'default render resolution not capped '+JSON.stringify(r));console.log('TEETER_HERO_LAYOUT '+JSON.stringify(r));return r;}
+ await p.waitForFunction(()=>{const c=document.querySelector('#game');return Math.abs(c.width/c.height-c.clientWidth/c.clientHeight)<0.035&&Math.abs(c.width/c.clientWidth-1.0125)<0.12&&Math.abs(c.height/c.clientHeight-1.0125)<0.12},null,{timeout:120000});
  await layout();fs.mkdirSync('reports',{recursive:true});const prefix='reports/h001-'+engine+'-'+orientation;
  await p.screenshot({path:prefix+'-intro.png'});await p.locator('#startHero').click();await wait('TEETER_HERO_START');await wait('TEETER_HERO_CAMERA viewport=');
  const idle=PNG.sync.read(await p.locator('#game').screenshot({path:prefix+'-idle.png'}));
@@ -23,5 +23,5 @@ try{
   assert.ok(Number(await p.locator('#jumps').innerText())>=1);
   await p.locator('#musicToggle').click();await wait('TEETER_MUSIC_TOGGLE enabled=false');
  }
- await wait('TEETER_FRAME_TIMING');assert.deepEqual(errors,[]);console.log('PASS H001 '+engine+' '+orientation+' real DPR3 viewport, visual sanity, start gate and '+(engine==='chromium'?'touch hop/landing':'WebKit render'));
+ await wait('TEETER_FRAME_TIMING');assert.match(await p.locator('#fps').innerText(),/\d+\.\d+ FPS/);await layout();assert.deepEqual(errors,[]);console.log('PASS H001 '+engine+' '+orientation+' real DPR3 viewport, visual sanity, start gate and '+(engine==='chromium'?'touch hop/landing':'WebKit render'));
 }finally{await b.close();}
