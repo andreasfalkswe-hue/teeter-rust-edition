@@ -62,3 +62,5 @@ pub mod motion;
 pub mod session;
 
 pub mod gesture;
+
+pub mod pose;
