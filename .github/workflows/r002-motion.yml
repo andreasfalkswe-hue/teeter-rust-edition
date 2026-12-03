@@ -1,0 +1,25 @@
+name: Rust R002 motion differential
+on:
+  push:
+    branches: [port/r002-motion]
+permissions:
+  contents: read
+jobs:
+  motion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreasfalkswe-hue/teeter-graphics-lab
+          ref: 9871d058bf5f5307cb1212f89ad94de5b266d5a7
+          path: reference
+          persist-credentials: false
+      - run: test "$(git -C reference rev-parse HEAD:arena-play-071d-replay.html)" = 48f7f152cc4f5a1e738817614bffcdfbd9e7bf88
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cargo test --lib --no-default-features
+      - run: node tools/check-motion.mjs

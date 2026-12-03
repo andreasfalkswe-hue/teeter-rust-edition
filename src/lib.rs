@@ -56,3 +56,5 @@ mod tests{
     #[test]fn weighted_center_translation(){let p=[1.0,2.0,3.0];let c=cog_center(p,p,[[p;6];2]);for i in 0..3{near(c[i],p[i]);near(cog_offset(c,0.5)[i],-p[i]);}}
     #[test]fn flip_response(){let mut f=Flip::default();for i in 0..120{f.step(1.0/120.0,i as f64/120.0,1.0,false,momentum(0.8,false));}assert!(f.spin&&f.rotation>0.0&&f.velocity.is_finite());let mut straight=Flip::default();straight.step(0.1,0.2,0.0,false,3.0);near(straight.rotation,0.0);}
 }
+
+pub mod motion;
