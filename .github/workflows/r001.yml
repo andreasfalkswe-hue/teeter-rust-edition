@@ -80,3 +80,6 @@ jobs:
           path: |
             dist/
             reports/rust-arena.png
+            reports/original-arena.png
+            reports/reference.json
+            Cargo.lock

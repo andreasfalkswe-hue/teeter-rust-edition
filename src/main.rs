@@ -2,6 +2,7 @@ use bevy::prelude::*;
 use bevy::window::{WindowPlugin,PresentMode};
 use bevy::render::camera::Projection;
 use bevy::gltf::GltfAssetLabel;
+use bevy::core_pipeline::tonemapping::Tonemapping;
 mod reference_camera;
 fn main(){
     App::new()
@@ -17,7 +18,7 @@ fn main(){
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>){
     let c=reference_camera::CAMERA;
-    commands.spawn((Camera3d::default(),Projection::Perspective(PerspectiveProjection{fov:c[7].to_radians(),near:0.1,far:100.0,..default()}),
+    commands.spawn((Camera3d::default(),Camera{hdr:true,..default()},Tonemapping::AcesFitted,Projection::Perspective(PerspectiveProjection{fov:c[7].to_radians(),near:0.1,far:100.0,..default()}),
         Transform{translation:Vec3::new(c[0],c[1],c[2]),rotation:Quat::from_xyzw(c[3],c[4],c[5],c[6]),..default()}));
     commands.spawn(SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("arena.glb"))));
     // Initial light approximation. Original camera and captured mesh/material geometry are preserved;

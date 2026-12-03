@@ -24,7 +24,7 @@ try {
  const cfg={mode:'free',quality:25,gameplayCamera:'dynamic',environment:{lighting:2},artists:[{body:50,height:60,face:0,style:0,level:0,id:0},{body:50,height:45,face:0,style:0,level:0,id:0}],sfx:false,replay:true};
  assert.equal(await page.evaluate(c=>window.integratedGame.start(c),cfg),true);
  await page.waitForFunction(()=>window.arena49.state().playing&&!window.arena49.state().intro,null,{timeout:120000});
- await page.screenshot({path:'reports/original-arena.png'});
+ await page.locator('canvas').first().screenshot({path:'reports/original-arena.png'});
  const dl=page.waitForEvent('download',{timeout:120000});
  const meta=await page.evaluate(async()=>{
     const {T,scene,camera,bodies}=window.__rustReference();
@@ -46,6 +46,7 @@ try {
     scene.traverseVisible(o=>{
       if(!o.isMesh)return;
       const materials=Array.isArray(o.material)?o.material:[o.material];
+      if(materials.every(m=>m.visible===false))return;
       if(materials.some(m=>m.isShaderMaterial||m.isRawShaderMaterial)){report.skipped.push({name:o.name||'unnamed',reason:'custom shader'});return;}
       if(o.isInstancedMesh){
         for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);combined.multiplyMatrices(o.matrixWorld,m);let mat=o.material;
