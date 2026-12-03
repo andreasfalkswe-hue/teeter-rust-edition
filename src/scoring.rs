@@ -34,8 +34,19 @@ pub const LEVELS:[&str;4]=["Beginner","Intermediate","Advanced","Professional"];
 pub fn player_id(name:&str)->String{use unicode_normalization::UnicodeNormalization;let name=name.trim().nfkc().flat_map(char::to_lowercase).take(32).collect::<String>();if name.is_empty(){"guest".into()}else{name}}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]pub struct Career{pub xp:u32,pub completed:u32,pub pb:[Option<f64>;3]}
 impl Career{pub fn unlocked(&self,e:Environment)->bool{self.xp>=e.gate()}pub fn commit(&mut self,e:Environment,s:&Score)->u32{let gain=xp(s);self.xp=self.xp.saturating_add(gain);self.completed=self.completed.saturating_add(1);let pb=&mut self.pb[e.index()];if s.total>0.&&pb.is_none_or(|v|s.total>v){*pb=Some(s.total);}gain}}
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Default)]pub enum Mode{#[default]Career,Competition,Free}
+impl Mode{pub fn parse(s:&str)->Self{match s{"competition"=>Self::Competition,"free"=>Self::Free,_=>Self::Career}}pub fn key(self)->&'static str{match self{Self::Career=>"career",Self::Competition=>"competition",Self::Free=>"free"}}pub fn timed(self)->bool{self!=Self::Free}}
+#[derive(Clone,Debug,Serialize,Deserialize)]pub struct RoundRecord{pub id:String,pub score:Score,pub events:Vec<Event>,pub gain:u32,pub assisted:bool}
+#[derive(Clone,Debug,Serialize,Deserialize,Default)]pub struct Profile{pub career:Career,#[serde(default)]pub top:[Vec<RoundRecord>;3],#[serde(default)]pub recorded_ids:Vec<String>}
+impl Profile{
+ pub fn commit(&mut self,environment:Environment,id:String,events:&[Event],assisted:bool)->Option<u32>{
+ if self.recorded_ids.iter().any(|v|v==&id){return None;}let s=score(events,60.);let old=self.career.pb[environment.index()];let gain=self.career.commit(environment,&s);self.recorded_ids.push(id.clone());if self.recorded_ids.len()>128{self.recorded_ids.remove(0);}
+ if s.total>0.&&old.is_none_or(|v|s.total>v){let top=&mut self.top[environment.index()];top.push(RoundRecord{id,score:s,events:events.to_vec(),gain,assisted});top.sort_by(|a,b|b.score.total.total_cmp(&a.score.total));top.truncate(3);}Some(gain)
+ }
+}
 #[cfg(test)]mod tests{use super::*;fn e(f:i32,p:Pose)->Event{Event{t:0.,f,p,w:0.,transfer:false,crash:false,q:1.}}
  #[test]fn multiplier_and_repeat(){let events=vec![e(1,Pose::Tuck);5];let s=score(&events,59.999999);assert!((s.total-1.125).abs()<1e-12);assert!((s.pending-0.5625).abs()<1e-12);assert_eq!(s.max_level,1);let done=score(&events,60.);assert!((done.total-1.6875).abs()<1e-12);assert_eq!(done.level,0);}
  #[test]fn quality_and_crash(){let mut a=e(1,Pose::Straight);a.q=0.1;let b=Event{crash:true,..a};let s=score(&[a,b],60.);assert!((s.total-0.35*0.925).abs()<1e-12);assert_eq!(s.crashes,1);}
+ #[test]fn unique_round_award(){let mut p=Profile::default();let events=vec![e(1,Pose::Tuck);5];let a=p.commit(Environment::Arena,"a".into(),&events,false).unwrap();assert!(a>0);assert_eq!(p.commit(Environment::Arena,"a".into(),&events,false),None);assert_eq!(p.career.completed,1);assert_eq!(p.top[0].len(),1);}
  #[test]fn career_gates_and_name(){let mut r=Career::default();assert!(!r.unlocked(Environment::Shibuya));r.xp=1000;assert!(r.unlocked(Environment::Shibuya));assert!(!r.unlocked(Environment::Castaway));assert_eq!(player_id(" ＴＥＥＴＥＲ "),"teeter");assert_eq!(level(10000),3);}
 }
