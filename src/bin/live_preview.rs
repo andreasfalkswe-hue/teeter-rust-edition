@@ -15,15 +15,19 @@ impl SessionUi{fn new(prefs:Preferences)->Self{let profile=Profile::default();le
 
 use teeter_rust_edition::game_camera::{self,Mode as CameraMode};
 #[derive(Component)]struct LiveCamera;
-#[derive(Resource)]struct CameraState{mode:CameraMode,view:Option<game_camera::Camera>,reported:bool}
+#[derive(Resource)]struct CameraState{mode:CameraMode,view:Option<game_camera::Camera>,reported:bool,checked_size:Option<(u32,u32)>}
 fn camera_update(s:Res<Live>,mut state:ResMut<CameraState>,windows:Query<&Window,With<PrimaryWindow>>,mut cameras:Query<(&mut Transform,&mut Projection),With<LiveCamera>>){
  let Some(f)=s.last_frame else{return};let Ok(w)=windows.single()else{return};let Ok((mut t,mut p))=cameras.single_mut()else{return};
  let (cw,ch)=browser_session::viewport().unwrap_or((w.width() as u32,w.height() as u32));
  let flight=if f.phase==Phase::Air{let d=s.round.gesture_context().duration;let u=f.flight_u;let look=(u+0.12).min(1.);(0.5*9.81*d*d*u*(1.-u)).max(0.5*9.81*d*d*look*(1.-look)) as f32}else{0.};
  let v=hero_camera::framing(cw as f32,ch as f32,flight);let target=Vec3::from_array(v.target);let dest=Vec3::from_array(v.eye);
- let k=(1.-(-s.dt*5.).exp()) as f32;let next=if !state.reported||dest.z>t.translation.z{dest}else{t.translation.lerp(dest,k.max(0.02))};
+ let k=(1.-(-s.dt*5.).exp()) as f32;let next=if !state.reported||state.checked_size!=Some((cw,ch))||dest.z>t.translation.z{dest}else{t.translation.lerp(dest,k.max(0.02))};
  *t=Transform::from_translation(next).looking_at(target,Vec3::Y);if let Projection::Perspective(ref mut p)=*p{p.fov=v.fov.to_radians();}
- if !state.reported&&s.started{state.reported=true;info!("TEETER_HERO_CAMERA viewport={}x{} distance={} fov={}",cw,ch,dest.z,v.fov);}
+ if s.started&&state.checked_size!=Some((cw,ch)){
+  let aspect=cw as f32/ch.max(1) as f32;let tan=(v.fov.to_radians()/2.).tan();let mut bounds=0_f32;
+  for x in [-2.7,2.7]{for y in [0.05,2.85]{let q=t.rotation.inverse()*(Vec3::new(x,y,0.)-t.translation);let depth=-q.z;bounds=bounds.max((q.x/(depth*tan*aspect)).abs()).max((q.y/(depth*tan)).abs());}}
+  assert!(bounds<0.98,"hero camera clips board or artists");state.checked_size=Some((cw,ch));state.reported=true;info!("TEETER_HERO_CAMERA viewport={}x{} ndc_bound={} distance={} fov={}",cw,ch,bounds,dest.z,v.fov);
+ }
 }
 use teeter_rust_edition::environment::{Environment,query_value};
 #[path="../environment_samples.rs"] mod environment_samples;
@@ -43,7 +47,7 @@ fn main(){
  .insert_resource(DirectionalLightShadowMap{size:1024})
  .insert_resource(Live{round:Round::new(timed,0.),..Default::default()}).init_resource::<PoseScene>().init_resource::<Perf>().insert_resource(session)
  .insert_resource(SelectedEnvironment(env))
- .insert_resource(CameraState{mode:camera,view:None,reported:false})
+ .insert_resource(CameraState{mode:camera,view:None,reported:false,checked_size:None})
  .add_plugins(DefaultPlugins.set(AssetPlugin{meta_check:bevy::asset::AssetMetaCheck::Never,..default()}).set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
  .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig,camera_update,session_update,quality_update,frame_report).chain()).run();
 }
