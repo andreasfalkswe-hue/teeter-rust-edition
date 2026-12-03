@@ -5,6 +5,8 @@ use teeter_rust_edition::{gesture::Gestures,session::{Frame,Phase,Round}};
 #[path="../pose_runtime.rs"] mod pose_runtime;
 #[path="../pose_samples.rs"] mod pose_samples;
 use pose_runtime::Rig;
+#[path="../board_runtime.rs"] mod board_runtime;
+fn animate_board(world:&mut World){if let Some(frame)=world.resource::<Live>().last_frame{let load=world.resource::<Live>().round.board_load(frame.bend);board_runtime::apply(world,load);}}
 use teeter_rust_edition::{secondary::{self,Balance,Handoff,Head,Role},hair::Hair};
 #[derive(Component)]struct LiveBoard;
 #[derive(Component)]struct LiveStage;
@@ -15,7 +17,7 @@ fn main(){
  .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
  .init_resource::<Live>().init_resource::<PoseScene>()
  .add_plugins(DefaultPlugins.set(AssetPlugin{meta_check:bevy::asset::AssetMetaCheck::Never,..default()}).set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
- .add_systems(Startup,setup).add_systems(Update,(live,animate_rig).chain()).run();
+ .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig).chain()).run();
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>){
  commands.spawn(SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("live-artists.glb"))));
