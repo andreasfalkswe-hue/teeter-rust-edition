@@ -34,11 +34,11 @@ fn main(){
  let prefs=browser_session::preferences();let timed=prefs.mode.timed();let env=prefs.env;let camera=prefs.camera;let session=SessionUi::new(prefs.clone());browser_session::remember(&prefs.player);browser_session::install_audio(&prefs);browser_session::set_quality(prefs.quality);browser_session::text("sceneName",env.key());browser_session::text("modeName",prefs.mode.key());browser_session::text("playerName",if prefs.player.is_empty(){"GUEST"}else{&prefs.player});if session.blocked{browser_session::text("status","Environment locked: earn XP in Arena or select Free Mode.");}else{browser_session::text("status","Loading original scene…");}
  App::new().insert_resource(ClearColor(Color::srgb_u8(16,19,25)))
  .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
- .insert_resource(Live{round:Round::new(timed,0.),..Default::default()}).init_resource::<PoseScene>().insert_resource(session)
+ .insert_resource(Live{round:Round::new(timed,0.),..Default::default()}).init_resource::<PoseScene>().init_resource::<Perf>().insert_resource(session)
  .insert_resource(SelectedEnvironment(env))
  .insert_resource(CameraState{mode:camera,view:None,reported:false})
  .add_plugins(DefaultPlugins.set(AssetPlugin{meta_check:bevy::asset::AssetMetaCheck::Never,..default()}).set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
- .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig,camera_update,session_update,quality_update).chain()).run();
+ .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig,camera_update,session_update,quality_update,frame_report).chain()).run();
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>,env:Res<SelectedEnvironment>,mut clear:ResMut<ClearColor>){
  let env=env.0;let config=environment_samples::ENVIRONMENTS[env.index()];*clear=ClearColor(Color::linear_rgb(config.background[0],config.background[1],config.background[2]));info!("TEETER_ENV_SELECTED {} asset={}",env.key(),env.asset());
@@ -175,4 +175,10 @@ fn session_update(s:Res<Live>,mut ui:ResMut<SessionUi>){
 fn quality_update(mut ui:ResMut<SessionUi>,mut windows:Query<&mut Window,With<PrimaryWindow>>){
  if let Some(q)=browser_session::quality(){ui.prefs.quality=q;}let q=ui.prefs.quality;
  if ui.quality_applied==Some(q){return}let Ok(mut w)=windows.single_mut()else{return};let dpr=browser_session::dpr();let cap=ui.prefs.render_cap();w.resolution.set_scale_factor_override(if dpr>cap{Some(cap as f32)}else{None});ui.quality_applied=Some(q);browser_session::text("qualityValue",&q.to_string());info!("TEETER_QUALITY q={} cap={} dpr={}",q,cap,dpr);
+}
+
+#[derive(Resource,Default)]struct Perf{meter:teeter_rust_edition::frame_meter::FrameMeter,last_report:f64,logged:bool}
+fn frame_report(s:Res<Live>,time:Res<Time<Real>>,windows:Query<&Window,With<PrimaryWindow>>,mut p:ResMut<Perf>){
+ if !s.ready{return}let Ok(w)=windows.single()else{return};if !w.focused{p.meter.clear();return;}p.meter.push(time.delta_secs_f64());
+ if let Some(r)=p.meter.report(){if !p.logged||s.clock-p.last_report>=1.{p.last_report=s.clock;browser_session::text("fps",&format!("{:.1} FPS · p95 {:.0} ms",r.fps,r.p95_ms));if !p.logged{p.logged=true;info!("TEETER_FRAME_TIMING samples={} fps={:.3} p50_ms={:.3} p95_ms={:.3} worst_ms={:.3}",r.samples,r.fps,r.p50_ms,r.p95_ms,r.worst_ms);}}}
 }
