@@ -5,6 +5,15 @@ use teeter_rust_edition::{gesture::Gestures,session::{Frame,Phase,Round}};
 #[path="../pose_runtime.rs"] mod pose_runtime;
 #[path="../pose_samples.rs"] mod pose_samples;
 use pose_runtime::Rig;
+use teeter_rust_edition::game_camera::{self,Mode as CameraMode};
+#[derive(Component)]struct LiveCamera;
+#[derive(Resource)]struct CameraState{mode:CameraMode,view:Option<game_camera::Camera>,reported:bool}
+fn camera_update(s:Res<Live>,env:Res<SelectedEnvironment>,mut state:ResMut<CameraState>,windows:Query<&Window,With<PrimaryWindow>>,mut cameras:Query<(&mut Transform,&mut Projection),With<LiveCamera>>){
+ let Some(f)=s.last_frame else{return};let Ok(w)=windows.single()else{return};let Ok((mut t,mut p))=cameras.single_mut()else{return};let aspect=(w.width()/w.height().max(1.)) as f64;let landscape=w.width()>w.height();let mode=state.mode;
+ let v=state.view.get_or_insert_with(||game_camera::Camera::new(landscape,aspect)).step(s.dt,landscape,aspect,(f.phase==Phase::Air).then_some((f.flight_u,s.round.gesture_context().duration,f.side)),mode,env.0);
+ *t=Transform::from_translation(as_vec(v.position)).looking_at(as_vec(v.target),Vec3::Y);if let Projection::Perspective(ref mut p)=*p{p.fov=(v.fov as f32).to_radians();}
+ if !state.reported&&f.phase==Phase::Air&&f.flight_u>0.15{state.reported=true;info!("TEETER_CAMERA_LIVE mode={} target_y={} fov={}",mode.key(),v.target[1],v.fov);}
+}
 use teeter_rust_edition::environment::{Environment,query_value};
 #[path="../environment_samples.rs"] mod environment_samples;
 #[derive(Resource,Clone,Copy)]struct SelectedEnvironment(Environment);
@@ -21,8 +30,9 @@ fn main(){
  .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
  .init_resource::<Live>().init_resource::<PoseScene>()
  .insert_resource(SelectedEnvironment(Environment::parse(query_value(&browser_query(),"scene").unwrap_or("arena"))))
+ .insert_resource(CameraState{mode:CameraMode::parse(query_value(&browser_query(),"camera").unwrap_or("dynamic")),view:None,reported:false})
  .add_plugins(DefaultPlugins.set(AssetPlugin{meta_check:bevy::asset::AssetMetaCheck::Never,..default()}).set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
- .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig).chain()).run();
+ .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig,camera_update).chain()).run();
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>,env:Res<SelectedEnvironment>,mut clear:ResMut<ClearColor>){
  let env=env.0;let config=environment_samples::ENVIRONMENTS[env.index()];*clear=ClearColor(Color::linear_rgb(config.background[0],config.background[1],config.background[2]));info!("TEETER_ENV_SELECTED {} asset={}",env.key(),env.asset());
@@ -30,7 +40,7 @@ fn setup(mut commands:Commands,assets:Res<AssetServer>,env:Res<SelectedEnvironme
  commands.spawn((LiveBoard,Transform::from_xyz(0.,0.72,0.),SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("live-board.glb")))));
  commands.spawn((LiveStage,SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(env.asset())))));
  let c=config.camera;
- commands.spawn((Camera3d::default(),Camera{hdr:true,..default()},Tonemapping::AcesFitted,Exposure{ev100:5.7},Projection::Perspective(PerspectiveProjection{fov:c[7].to_radians(),near:0.1,far:env.far(),..default()}),Transform{translation:Vec3::new(c[0],c[1],c[2]),rotation:Quat::from_xyzw(c[3],c[4],c[5],c[6]),..default()}));
+ commands.spawn((LiveCamera,Camera3d::default(),Camera{hdr:true,..default()},Tonemapping::AcesFitted,Exposure{ev100:5.7},Projection::Perspective(PerspectiveProjection{fov:c[7].to_radians(),near:0.1,far:env.far(),..default()}),Transform{translation:Vec3::new(c[0],c[1],c[2]),rotation:Quat::from_xyzw(c[3],c[4],c[5],c[6]),..default()}));
  if env!=Environment::Arena{let color=if env==Environment::Castaway{Color::srgb_u8(255,194,140)}else{Color::srgb_u8(185,202,250)};commands.spawn((DirectionalLight{color,illuminance:if env==Environment::Castaway{1800.}else{900.},shadows_enabled:false,..default()},Transform::from_xyz(5.,9.,4.).looking_at(Vec3::ZERO,Vec3::Y)));}
  for (pos,color,lumens) in [(Vec3::new(3.,7.,4.),Color::srgb_u8(255,225,184),1800.),(Vec3::new(-4.,5.,-4.),Color::srgb_u8(141,186,255),2100.),(Vec3::new(0.,6.,-5.),Color::srgb_u8(255,196,138),1250.)]{
  commands.spawn((SpotLight{color,intensity:lumens,range:30.,outer_angle:0.55,inner_angle:0.1925,shadows_enabled:false,..default()},Transform::from_translation(pos).looking_at(Vec3::ZERO,Vec3::Y)));
