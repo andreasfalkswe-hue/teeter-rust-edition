@@ -43,7 +43,7 @@ try {
  const second=false; // This capture certifies only the first actual hop.
  const dl=page.waitForEvent('download',{timeout:120000});
  const report=await page.evaluate(async({cog,second,landing})=>{
-   const {T,bodies,nodes,hairStates}=window.__portRig();
+   const {T,bodies,nodes,hairStates,scene}=window.__portRig();
    window.replay68.suspend(true);
    const clip=window.replay68.take(true);
    if(!clip||clip.count<8||clip.stride!==11+nodes.length*11)throw Error('Missing or incompatible original replay');
@@ -75,13 +75,36 @@ try {
    // GLTFExporter r180 resolves every track against input[0], not all input roots.
    // Put both artists and detached hair under one export scene; preserve world transforms.
    const exportScene=new T.Scene();exportScene.name='TEETER_071D_artists';
-   for(const o of [...roots,...hair])exportScene.attach(o);
+   const common=new T.Group();common.name='teeter_rig_root';exportScene.add(common);
+   for(const o of [...roots,...hair])common.attach(o);
    exportScene.updateMatrixWorld(true);
    const data=await new GLTFExporter().parseAsync(exportScene,{binary:true,trs:true,onlyVisible:false,animations:[animation]});
    const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download='artists-rig.glb';a.click();
    return {artists:bodies.map(b=>b.profile.sex),frames:clip.count,duration:clip.duration,nodes:nodes.length,tracks:tracks.length,visibilityChanges,originalNames,cog,secondArtistJump:second,firstLanding:landing,boardCameraFrames:times.map((t,i)=>Array.from(samples.slice(i*clip.stride,i*clip.stride+11))),cameraRotation:Array.from(clip.camRotation)};
  },{cog,second,landing});
  await (await dl).saveAs('assets/artists-rig.glb');
+ const stageDownload=page.waitForEvent('download',{timeout:120000});
+ const staticReport=await page.evaluate(async()=>{
+   const {T,scene}=window.__portRig();
+   const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+   scene.updateMatrixWorld(true);
+   const out=new T.Scene(),m=new T.Matrix4(),combined=new T.Matrix4(),c=new T.Color();
+   let meshes=0,skipped=0;
+   function add(o,matrix,mat){const g=o.geometry.clone();g.applyMatrix4(matrix);out.add(new T.Mesh(g,mat));meshes++;}
+   scene.traverseVisible(o=>{
+     if(!o.isMesh)return;
+     const mats=Array.isArray(o.material)?o.material:[o.material];
+     if(o.isSkinnedMesh||mats.some(m=>m.isShaderMaterial||m.isRawShaderMaterial)){skipped++;return;}
+     if(mats.every(m=>m.visible===false))return;
+     if(o.isInstancedMesh){for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);combined.multiplyMatrices(o.matrixWorld,m);let mat=o.material;if(o.instanceColor&&!Array.isArray(mat)){o.getColorAt(i,c);mat=mat.clone();if(mat.color)mat.color.multiply(c);}add(o,combined,mat);}}
+     else add(o,o.matrixWorld,o.material);
+   });
+   const data=await new GLTFExporter().parseAsync(out,{binary:true,onlyVisible:true});
+   const url=URL.createObjectURL(new Blob([data]));const a=document.createElement('a');a.href=url;a.download='arena-static.glb';a.click();return {meshes,skipped};
+ });
+ await (await stageDownload).saveAs('assets/arena-static.glb');
+ assert.ok(staticReport.meshes>20);
+ report.staticArena=staticReport;
  assert.deepEqual(errors,[]);
  const glb=fs.readFileSync('assets/artists-rig.glb');
  assert.equal(glb.readUInt32LE(0),0x46546c67);

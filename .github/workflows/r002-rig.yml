@@ -4,7 +4,14 @@ on:
     branches: [port/r002-motion]
     paths:
       - tools/capture-rig.mjs
+      - tools/check-rig-playback.mjs
+      - src/bin/rig_preview.rs
+      - Cargo.toml
+      - web/rig-preview.html
       - .github/workflows/r002-rig.yml
+concurrency:
+  group: r002-rig-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -35,4 +42,52 @@ jobs:
           name: rig-capture
           path: |
             assets/artists-rig.glb
+            assets/arena-static.glb
+            reports/
+  playback:
+    needs: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rig-capture
+          path: .
+      - run: |
+          python3 - <<'PY'
+          import json,math
+          r=json.load(open('reports/rig-capture.json'))
+          f=r['boardCameraFrames'][0];q=r['cameraRotation'][:4]
+          a=f[4:7]+q+[f[10]]
+          assert all(math.isfinite(x) for x in a)
+          open('src/rig_camera.rs','w').write('pub const CAMERA:[f32;8]=['+','.join(f'{x:.9f}' for x in a)+'];\n')
+          PY
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: r002-rig-wasm
+      - run: cargo build --release --target wasm32-unknown-unknown --features renderer --bin rig-preview
+      - run: |
+          VERSION=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"]=="wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+          mkdir -p dist/assets
+          wasm-bindgen target/wasm32-unknown-unknown/release/rig-preview.wasm --target web --out-dir dist --out-name teeter
+          cp web/rig-preview.html dist/index.html
+          cp assets/artists-rig.glb assets/arena-static.glb dist/assets/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright pngjs && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8766 --directory dist >/tmp/rust-rig-http.log 2>&1 &
+          node tools/check-rig-playback.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rig-playback
+          path: |
+            dist/
             reports/
