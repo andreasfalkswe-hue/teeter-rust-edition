@@ -5,15 +5,15 @@ try{
  p.on('console',m=>{messages.push(m.text());console.log(m.text());});p.on('pageerror',e=>{if(!String(e).includes('Using exceptions for control flow'))errors.push(String(e));});
  p.on('response',r=>{if(r.status()>=400)console.log('HTTP '+r.status()+' '+r.url());});
  const wait=async(token,timeout=180000)=>{const end=Date.now()+timeout;while(!messages.some(m=>m.includes(token))&&Date.now()<end){if(errors.length)throw Error(errors.join('\n'));await p.waitForTimeout(100);}assert.ok(messages.some(m=>m.includes(token)),token+' missing '+messages.slice(-20).join('\n'));};
- await p.goto('http://127.0.0.1:8766/');await wait('TEETER_LIVE_READY');await p.waitForTimeout(600);
+ await p.goto('http://127.0.0.1:8766/');await wait('TEETER_LIVE_READY');await wait('TEETER_POSE_REFERENCE');await p.waitForTimeout(600);
  fs.mkdirSync('reports',{recursive:true});const before=PNG.sync.read(await p.locator('#game').screenshot({path:'reports/live-idle.png'}));
  assert.ok(!messages.some(m=>m.includes('TEETER_LIVE_AIR')),'Unexpected automatic playback');
  const cdp=await p.context().newCDPSession(p);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:290,y:510,id:1}]});
  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:290,y:620,id:1}]});
- await wait('TEETER_LIVE_BOARD');await wait('TEETER_LIVE_AIR');
+ await wait('TEETER_LIVE_BOARD');await wait('TEETER_LIVE_AIR');await wait('TEETER_POSE_LIVE');await wait('TEETER_POSE_COG');
  const images=[];for(let i=0;i<3;i++){images.push(PNG.sync.read(await p.locator('#game').screenshot({path:'reports/live-flight-'+i+'.png'})));await p.waitForTimeout(100);}
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await wait('TEETER_LIVE_LANDING');
  const changes=images.map(img=>{let n=0;for(let i=0;i<img.data.length;i+=4){if(Math.abs(img.data[i]-before.data[i])+Math.abs(img.data[i+1]-before.data[i+1])+Math.abs(img.data[i+2]-before.data[i+2])>30)n++;}return n;});assert.ok(Math.max(...changes)>100,'No visible changes');assert.deepEqual(errors,[]);
- console.log('PASS touch -> Rust simulation -> original Bevy rig root and board -> landing, framebuffer changes '+JSON.stringify(changes)+'; procedural pose and full gameplay parity not asserted');
+ console.log('PASS touch -> Rust simulation -> original Bevy rig root and board -> landing, framebuffer changes '+JSON.stringify(changes)+'; original base joint pose samples and runtime CoG tested; full animation-layer and gameplay parity not asserted');
 }finally{await b.close();}
