@@ -94,6 +94,7 @@ impl Round{
  crate::gesture::Context{phase:self.phase(),t:self.time(),duration:self.duration,side:self.side(),energy:self.energy(),straight_lock:self.twist.straight_lock,spin:self.flight.spin,transfer:self.transfer,next_side:self.next_side,finishing:self.finishing}
  }
  pub fn artists(&self)->[usize;2]{self.artists}
+ pub fn board_deflection(&self,x:f64,bend:[f64;2])->f64{self.flex.deflect(x,bend)}
  pub fn board_feet(&self,bend:[f64;2])->[[f64;3];2]{[self.foot(0,self.angle,bend),self.foot(1,self.angle,bend)]}
  pub fn elapsed(&self)->f64{((self.now_ms-self.start_ms)/1000.).clamp(0.,60.)}
  fn cmd(&mut self,op:i32,a:f64,b:f64)->i32{let result=self.core.command(op,a,b);assert!(result>=0,"invalid native phase transition {op} {:?}",self.phase());result}
