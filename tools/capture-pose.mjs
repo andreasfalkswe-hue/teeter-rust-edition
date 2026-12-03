@@ -33,7 +33,7 @@ try{
    for(const [j,[bone,q]] of b.rest.entries()){bone.quaternion.copy(q);bone.name='teeter_bone_'+i+'_'+(role.get(bone)??'other_'+j);}
    b.model.name='teeter_model_'+i;b.model.position.y=b.baseY;b.model.position.z=b.baseZ;
    root.name='teeter_artist_'+i;b.pivot.name='teeter_pivot_'+i;root.updateWorldMatrix(true,true);const p=b.pivot.position.toArray();rig.attach(root);
-   for(const seg of hairStates.get(b)?.segments??[])b.pivot.attach(seg);
+   const hair=hairStates.get(b);if(hair){hair.anchor.name='teeter_bone_'+i+'_hair_anchor';hair.segments.forEach((seg,j)=>{seg.name='teeter_hair_'+i+'_'+j;b.pivot.attach(seg);});}
    return {side:i,sex:b.profile.sex,pivot:p,samples};});
   const boardY=board.position.y;const cam=[...camera.position.toArray(),...camera.quaternion.toArray(),camera.fov];
   await save(rig,'live-artists.glb',false);
@@ -51,5 +51,5 @@ try{
  const a=glb('live-artists.glb'),b=glb('live-board.glb');assert.ok(a.skins?.length>=2);assert.ok(!a.animations?.length,'Live asset must not contain recorded animation');
  for(let i=0;i<2;i++)for(const prefix of ['teeter_artist_','teeter_pivot_'])assert.equal(a.nodes.filter(n=>n.name===prefix+i).length,1);
  assert.ok(b.meshes.length>=3&&stage.meshes>20);assert.deepEqual(errors,[]);
- const report={...meta,stage,skins:a.skins.length,boardMeshes:b.meshes.length}; for(let i=0;i<2;i++){for(const k of ['l_arm','l_fore','l_hand','l_thigh','l_shin','l_foot','r_arm','r_fore','r_hand','r_thigh','r_shin','r_foot','head','hips'])assert.equal(a.nodes.filter(n=>n.name==='teeter_bone_'+i+'_'+k).length,1);}fs.writeFileSync('reports/live-assets.json',JSON.stringify(report,null,2));console.log('LIVE_ASSETS '+JSON.stringify(report));
+ for(const n of ['teeter_bone_1_hair_anchor',...Array.from({length:6},(_,j)=>'teeter_hair_1_'+j)])assert.equal(a.nodes.filter(v=>v.name===n).length,1,'Missing hair node '+n);const report={...meta,stage,skins:a.skins.length,boardMeshes:b.meshes.length,hairSegments:6}; for(let i=0;i<2;i++){for(const k of ['l_arm','l_fore','l_hand','l_thigh','l_shin','l_foot','r_arm','r_fore','r_hand','r_thigh','r_shin','r_foot','head','hips'])assert.equal(a.nodes.filter(n=>n.name==='teeter_bone_'+i+'_'+k).length,1);}fs.writeFileSync('reports/live-assets.json',JSON.stringify(report,null,2));console.log('LIVE_ASSETS '+JSON.stringify(report));
 }finally{await browser.close();}
