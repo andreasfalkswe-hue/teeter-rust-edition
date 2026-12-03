@@ -1,0 +1,6 @@
+//! Raw renderer-frame timing, independent of capped simulation dt.
+use std::collections::VecDeque;
+#[derive(Clone,Copy,Debug)]pub struct Report{pub samples:usize,pub fps:f64,pub p50_ms:f64,pub p95_ms:f64,pub worst_ms:f64}
+#[derive(Default)]pub struct FrameMeter{frames:VecDeque<f64>}
+impl FrameMeter{pub fn push(&mut self,dt:f64){if !dt.is_finite()||dt<=0.{return}if self.frames.len()==240{self.frames.pop_front();}self.frames.push_back(dt);}pub fn clear(&mut self){self.frames.clear();}pub fn report(&self)->Option<Report>{if self.frames.len()<60{return None}let mut s=self.frames.iter().copied().collect::<Vec<_>>();s.sort_by(f64::total_cmp);let n=s.len();let avg=s.iter().sum::<f64>()/n as f64;let percentile=|p:f64|1000.*s[((n as f64*p).ceil() as usize).saturating_sub(1).min(n-1)];Some(Report{samples:n,fps:1./avg,p50_ms:percentile(0.50),p95_ms:percentile(0.95),worst_ms:1000.*s[n-1]})}}
+#[cfg(test)]mod tests{use super::*;#[test]fn raw_slow_frames_not_hidden(){let mut m=FrameMeter::default();for _ in 0..57{m.push(0.016);}for _ in 0..3{m.push(0.1);}let r=m.report().unwrap();assert_eq!(r.samples,60);assert!((r.worst_ms-100.).abs()<1e-12);assert!(r.fps<60.);m.clear();assert!(m.report().is_none());}#[test]fn rejects_bad_samples(){let mut m=FrameMeter::default();for _ in 0..60{m.push(f64::NAN);}assert!(m.report().is_none());}}
