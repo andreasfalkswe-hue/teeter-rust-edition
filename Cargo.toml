@@ -22,3 +22,8 @@ opt-level = 2
 name = "rig-preview"
 path = "src/bin/rig_preview.rs"
 required-features = ["renderer"]
+
+[[bin]]
+name = "live-preview"
+path = "src/bin/live_preview.rs"
+required-features = ["renderer"]
