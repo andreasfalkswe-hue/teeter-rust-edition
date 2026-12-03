@@ -1,0 +1,16 @@
+name: Rust R003 native simulation gate
+on:
+  push:
+    branches: [port/r003-state]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --lib --no-default-features
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --lib --no-default-features --target wasm32-unknown-unknown
