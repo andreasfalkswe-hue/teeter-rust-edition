@@ -5,10 +5,11 @@ use teeter_rust_edition::{gesture::Gestures,session::{Frame,Phase,Round}};
 #[path="../pose_runtime.rs"] mod pose_runtime;
 #[path="../pose_samples.rs"] mod pose_samples;
 use pose_runtime::Rig;
+use teeter_rust_edition::{secondary::{self,Balance,Handoff,Head,Role},hair::Hair};
 #[derive(Component)]struct LiveBoard;
 #[derive(Component)]struct LiveStage;
-#[derive(Resource)]struct Live{round:Round,gestures:Gestures,ready:bool,start:f64,air_reported:bool,board_reported:bool,landings:u32,last_frame:Option<Frame>}
-impl Default for Live{fn default()->Self{Self{round:Round::new(false,0.),gestures:Gestures::default(),ready:false,start:0.,air_reported:false,board_reported:false,landings:0,last_frame:None}}}
+#[derive(Resource)]struct Live{round:Round,gestures:Gestures,ready:bool,start:f64,air_reported:bool,board_reported:bool,landings:u32,last_frame:Option<Frame>,dt:f64,clock:f64}
+impl Default for Live{fn default()->Self{Self{round:Round::new(false,0.),gestures:Gestures::default(),ready:false,start:0.,air_reported:false,board_reported:false,landings:0,last_frame:None,dt:0.,clock:0.}}}
 fn main(){
  App::new().insert_resource(ClearColor(Color::srgb_u8(16,19,25)))
  .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
@@ -42,7 +43,7 @@ fn live(mut s:ResMut<Live>,time:Res<Time<Real>>,windows:Query<&Window,With<Prima
  if !win.focused{s.gestures.clear();}
  let input=s.gestures.sample(w>h);
  let dt=time.delta_secs_f64().clamp(0.,0.05);
- let frame=s.round.step(dt,now,input);s.last_frame=Some(frame);
+ let frame=s.round.step(dt,now,input);s.last_frame=Some(frame);s.dt=dt;s.clock=now/1000.;
  let feet=s.round.board_feet(frame.bend);let order=s.round.artists();let mut moved=[false;2];let mut actual_air_y=0.;
  bt.rotation=Quat::from_rotation_z(frame.angle as f32);
  for(name,mut t)in &mut nodes{
@@ -56,12 +57,23 @@ fn live(mut s:ResMut<Live>,time:Res<Time<Real>>,windows:Query<&Window,With<Prima
  if frame.count>s.landings{s.landings=frame.count;info!("TEETER_LIVE_LANDING count={} quality={} phase={:?}",frame.count,frame.quality,frame.phase);}
 }
 
-#[derive(Resource,Default)]struct PoseScene{rigs:Option<[Rig;2]>,idle:Option<[[Quat;4];2]>,reported:bool,cog_reported:bool}
+#[derive(Clone,Copy)]struct ActorNodes{root:Entity,pivot:Entity}
+#[derive(Resource,Default)]struct PoseScene{
+ rigs:Option<[Rig;2]>,actors:Option<[ActorNodes;2]>,hair_nodes:Option<[Entity;6]>,idle:Option<[[Quat;4];2]>,reported:bool,cog_reported:bool,
+ handoff:[Option<Handoff>;2],balance:Balance,head:[Head;2],hair:Hair,hair_start:Option<Vec3>,
+ handoff_reported:bool,balance_reported:bool,landing_reported:bool,air_reported:bool,hair_reported:bool,head_reported:bool
+}
+fn named(world:&mut World,name:&str)->Option<Entity>{world.query::<(Entity,&Name)>().iter(world).find_map(|(e,n)|(n.as_str()==name).then_some(e))}
+fn actor_nodes(world:&mut World,i:usize)->Option<ActorNodes>{Some(ActorNodes{root:named(world,&format!("teeter_artist_{i}"))?,pivot:named(world,&format!("teeter_pivot_{i}"))?})}
+fn as_vec(a:[f64;3])->Vec3{Vec3::new(a[0] as f32,a[1] as f32,a[2] as f32)}
+fn point(v:Vec3)->[f64;3]{v.as_dvec3().to_array()}
+fn pivot_world(world:&World,a:ActorNodes)->(Mat4,Quat){let r=world.get::<Transform>(a.root).unwrap();let p=world.get::<Transform>(a.pivot).unwrap();(r.compute_matrix()*p.compute_matrix(),(r.rotation*p.rotation).normalize())}
+
 fn animate_rig(world:&mut World){
- let Some(frame)=world.resource::<Live>().last_frame else{return};let order=world.resource::<Live>().round.artists();
+ let Some(frame)=world.resource::<Live>().last_frame else{return};let order=world.resource::<Live>().round.artists();let dt=world.resource::<Live>().dt;let clock=world.resource::<Live>().clock;let ctx=world.resource::<Live>().round.gesture_context();
  let mut state=world.remove_resource::<PoseScene>().unwrap_or_default();
  if state.rigs.is_none(){
-  let Some(a)=Rig::discover(world,0)else{world.insert_resource(state);return};let Some(b)=Rig::discover(world,1)else{world.insert_resource(state);return};state.rigs=Some([a,b]);
+  let Some(a)=Rig::discover(world,0)else{world.insert_resource(state);return};let Some(b)=Rig::discover(world,1)else{world.insert_resource(state);return};let Some(a_nodes)=actor_nodes(world,0)else{world.insert_resource(state);return};let Some(b_nodes)=actor_nodes(world,1)else{world.insert_resource(state);return};let hair_nodes:Vec<_>=(0..6).filter_map(|j|named(world,&format!("teeter_hair_1_{j}"))).collect();if hair_nodes.len()!=6{world.insert_resource(state);return}state.hair_nodes=Some(hair_nodes.try_into().unwrap());state.actors=Some([a_nodes,b_nodes]);state.rigs=Some([a,b]);
   let mut worst_angle=0_f32;let mut worst_position=0_f32;let mut worst_center=0_f32;let mut n=0;
   for sample in pose_samples::SAMPLES{let rig=&mut state.rigs.as_mut().unwrap()[sample.actor];rig.solve(sample.pose,sample.ground);
    for &(role,expected)in sample.quats{let q=rig.rotation_of(role).expect("reference bone missing");let r=Quat::from_array(expected).normalize();let err=2.*q.dot(r).abs().clamp(0.,1.).acos();worst_angle=worst_angle.max(err);n+=1;}
@@ -72,12 +84,50 @@ fn animate_rig(world:&mut World){
   info!("TEETER_POSE_REFERENCE bones={} angular_rad={} model_m={} center_m={}",n,worst_angle,worst_position,worst_center);
   assert!(worst_angle<0.015&&worst_position<0.003&&worst_center<0.003,"Original joint pose comparison failed");
  }
+ state.balance.step(frame.angle,dt);
+ let actors=state.actors.unwrap();let hair_nodes=state.hair_nodes.unwrap();
  let rigs=state.rigs.as_mut().unwrap();let roles=["l_arm","l_thigh","r_arm","r_shin"];let mut current=[[Quat::IDENTITY;4];2];
- for (side,actor) in order.into_iter().enumerate(){let rig=&mut rigs[actor];let flying=frame.airborne==Some(side)&&frame.flight_u>0.&&frame.flight_u<1.;
-  rig.solve(frame.pose[side],frame.airborne!=Some(side));
+ for (side,actor) in order.into_iter().enumerate(){let rig=&mut rigs[actor];let a=actors[actor];let flying=frame.phase==Phase::Air&&frame.airborne==Some(side)&&frame.flight_u>0.&&frame.flight_u<1.;
+  let landing=frame.phase==Phase::Press&&frame.side==side;let style=if actor==0{0.85}else{1.05};
+  let role=if landing{Role::Contact}else if flying{Role::Flight}else if frame.phase==Phase::Press{Role::Receiver}else{Role::Support};
+  let air=if flying{secondary::air(frame.flight_u,frame.pose[side])}else{Default::default()};
+  let land=if landing{secondary::landing((frame.t/0.27).clamp(0.,1.),9.81*ctx.duration/2.)}else{Default::default()};
+  let bal=if role==Role::Support&&frame.phase==Phase::Air&&frame.airborne.is_some()&&!ctx.transfer&&frame.pose[side].walk==0.{state.balance.channels(side,frame.flight_u,style)}else{Default::default()};
+  let raw=bal.commands(land.commands(air.commands(frame.pose[side])));
+  let skip=frame.phase==Phase::Failure||ctx.transfer||raw.walk!=0.;
+  let (p,alpha)=state.handoff[actor].get_or_insert_with(||Handoff::new(role,raw)).step(role,raw,dt,skip);
+  rig.solve(p,frame.airborne!=Some(side));
+  rig.local_spine_head(air.spine+bal.spine,-air.head);
+  if landing{
+   rig.landing_offsets(land);
+   let (matrix,_)=pivot_world(world,a);
+   let gap=rig.foot_positions().into_iter().map(|p|{
+    let v=matrix.transform_point3(p);let x=v.x as f64;let c=frame.angle.cos();let bx=x/c;let def=world.resource::<Live>().round.board_deflection(bx,frame.bend);
+    v.y as f64-(0.72+x*frame.angle.tan()+(0.042+def)/c+0.065)
+   }).fold(f64::INFINITY,f64::min);
+   let correction=(-gap).clamp(-0.45,0.45)*(1.-teeter_rust_edition::smooth(((frame.t/0.27).clamp(0.,1.)-0.84)/0.16));
+   if let Some(mut t)=world.get_mut::<Transform>(a.root){t.translation.y+=correction as f32;}
+   if !state.landing_reported&&land.knee>0.001{assert!(correction.abs()<=0.45&&correction.is_finite());state.landing_reported=true;info!("TEETER_SECONDARY_LANDING knee={} correction_m={}",land.knee,correction);}
+  }
+  let y=world.get::<Transform>(a.root).unwrap().translation.y as f64;
+  state.head[actor].step(y,dt,clock,side,flying,style);
+  if !(frame.phase==Phase::Failure&&frame.airborne==Some(side)){rig.head_response(state.head[actor].pitch,state.head[actor].yaw);}
+  if !state.head_reported&&flying&&state.head[actor].pitch.abs()>0.0001{state.head_reported=true;info!("TEETER_SECONDARY_HEAD pitch={}",state.head[actor].pitch);}
+  if !state.balance_reported&&bal.arm>0.0001{state.balance_reported=true;info!("TEETER_SECONDARY_BALANCE lean={}",bal.spine);}
+  if !state.air_reported&&air.head>0.0001{state.air_reported=true;info!("TEETER_SECONDARY_AIR head={}",air.head);}
+  if !state.handoff_reported&&alpha<1.&&alpha>0.{state.handoff_reported=true;info!("TEETER_SECONDARY_HANDOFF alpha={}",alpha);}
   if flying{let (raw,residual)=rig.compensate(frame.flight_u);if !state.cog_reported&&(0.15..=0.85).contains(&frame.flight_u)&&raw>0.001{assert!(residual<0.001);state.cog_reported=true;info!("TEETER_POSE_COG raw_m={} residual_m={}",raw,residual);}}
   for(i,k)in roles.iter().enumerate(){current[actor][i]=rig.rotation_of(k).unwrap();}
   rig.write(world);
+  if actor==1{
+   let (matrix,rotation)=pivot_world(world,a);let inv=matrix.inverse();
+   let root=matrix.transform_point3(rig.local_position("hair_anchor").expect("missing original ponytail anchor"));
+   let head=matrix.transform_point3(rig.local_position("head").unwrap());state.hair.step(point(root),point(head),dt);
+   assert!(state.hair.max_error()<1e-8,"ponytail segment length drift");
+   for(i,e)in hair_nodes.into_iter().enumerate(){let (pos,dir)=state.hair.segment(i);let q=Quat::from_rotation_arc(Vec3::Y,as_vec(dir).normalize_or_zero());let mut t=world.get_mut::<Transform>(e).unwrap();t.translation=inv.transform_point3(as_vec(pos));t.rotation=(rotation.inverse()*q).normalize();}
+   let tip=as_vec(state.hair.points[6]);let start=*state.hair_start.get_or_insert(tip);
+   if !state.hair_reported&&frame.phase==Phase::Air&&tip.distance(start)>0.001{state.hair_reported=true;info!("TEETER_SECONDARY_HAIR segments=6 max_error={} tip_motion_m={}",state.hair.max_error(),tip.distance(start));}
+  }
  }
  if state.idle.is_none()&&frame.phase==Phase::Wait{state.idle=Some(current);}
  if !state.reported&&frame.phase==Phase::Air{if let Some(base)=state.idle{let changed=current.iter().flatten().zip(base.iter().flatten()).filter(|(a,b)|a.dot(**b).abs()<0.999).count();if changed>=3{state.reported=true;info!("TEETER_POSE_LIVE changed_joints={} no playback",changed);}}}
