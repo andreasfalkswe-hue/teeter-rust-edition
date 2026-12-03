@@ -1,0 +1,23 @@
+name: R006 board native gate
+on:
+  push:
+    branches: [port/r006-board]
+    paths:
+      - src/board_visual.rs
+      - src/session.rs
+      - src/secondary.rs
+      - src/hair.rs
+      - src/lib.rs
+      - .github/workflows/r006-native.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --lib --no-default-features
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --lib --no-default-features --target wasm32-unknown-unknown
