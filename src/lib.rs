@@ -81,3 +81,5 @@ pub mod preferences;
 pub mod audio_synth;
 
 pub mod frame_meter;
+
+pub mod hero_camera;
