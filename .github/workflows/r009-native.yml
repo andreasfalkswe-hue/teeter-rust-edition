@@ -1,0 +1,36 @@
+name: R009 Rust scoring and camera numerical gate
+on:
+  push:
+    branches: [port/r009-career]
+    paths:
+      - src/scoring.rs
+      - src/game_camera.rs
+      - tests/score_reference.rs
+      - tools/score-reference.mjs
+      - .github/workflows/r009-native.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreasfalkswe-hue/teeter-graphics-lab
+          ref: df301c677317cc2a27d609292343c99760553952
+          path: score-reference
+          persist-credentials: false
+      - run: test "$(git -C score-reference rev-parse HEAD:arena-071d-rust005.html)" = a30116070da7c9c002a2628e291289a0db306847
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/score-reference.mjs score-reference/arena-071d-rust005.html
+      - run: cargo test --lib --no-default-features
+      - run: cargo test --test score_reference --no-default-features -- --nocapture
+        env:
+          TEETER_SCORE_REFERENCE: reports/score-reference.json
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --lib --no-default-features --target wasm32-unknown-unknown
