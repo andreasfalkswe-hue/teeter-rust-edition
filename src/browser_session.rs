@@ -17,6 +17,7 @@ mod platform{
  pub fn id()->String{format!("{:.0}-{:08x}",js_sys::Date::now(),(js_sys::Math::random()*u32::MAX as f64) as u32)}
  pub fn dpr()->f64{window().map(|w|w.device_pixel_ratio()).unwrap_or(1.)}
  pub fn viewport()->Option<(u32,u32)>{let e=document()?.get_element_by_id("stage")?;Some((e.client_width().max(1) as u32,e.client_height().max(1) as u32))}
+ pub fn page_visible()->bool{document().is_some_and(|d|!d.hidden())}
  pub fn hero_started()->bool{document().and_then(|d|d.get_element_by_id("stage")).is_some_and(|e|e.get_attribute("data-started").as_deref()==Some("1"))}
  pub fn hero_ready(){show("loading",false);show("startHero",true);}
  pub fn text(id:&str,value:&str){if let Some(e)=document().and_then(|d|d.get_element_by_id(id)){e.set_text_content(Some(value));}}
@@ -48,6 +49,6 @@ mod platform{
 #[cfg(not(target_arch="wasm32"))]
 mod platform{
  use super::*;
- pub fn preferences()->Preferences{Preferences::default()}pub fn load(_: &str)->Profile{Profile::default()}pub fn remember(_: &str){}pub fn save(_: &str,_:&Profile)->bool{false}pub fn id()->String{"native-preview".into()}pub fn dpr()->f64{1.}pub fn viewport()->Option<(u32,u32)>{None}pub fn hero_started()->bool{true}pub fn hero_ready(){}pub fn text(_: &str,_:&str){}pub fn show(_: &str,_:bool){}pub fn install_audio(_: &Preferences){}pub fn hit(_:Hit,_:f64){}pub fn audio_status(){}pub fn set_quality(_:u8){}pub fn quality()->Option<u8>{None}
+ pub fn preferences()->Preferences{Preferences::default()}pub fn load(_: &str)->Profile{Profile::default()}pub fn remember(_: &str){}pub fn save(_: &str,_:&Profile)->bool{false}pub fn id()->String{"native-preview".into()}pub fn dpr()->f64{1.}pub fn viewport()->Option<(u32,u32)>{None}pub fn page_visible()->bool{true}pub fn hero_started()->bool{true}pub fn hero_ready(){}pub fn text(_: &str,_:&str){}pub fn show(_: &str,_:bool){}pub fn install_audio(_: &Preferences){}pub fn hit(_:Hit,_:f64){}pub fn audio_status(){}pub fn set_quality(_:u8){}pub fn quality()->Option<u8>{None}
 }
 pub use platform::*;
