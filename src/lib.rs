@@ -79,3 +79,5 @@ pub mod scoring;
 
 pub mod preferences;
 pub mod audio_synth;
+
+pub mod frame_meter;
