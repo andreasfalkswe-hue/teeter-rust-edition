@@ -57,6 +57,9 @@ jobs:
           name: reference-arena
           path: .
       - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: r001-wasm
       - run: cargo build --release --target wasm32-unknown-unknown --features renderer --bin teeter-rust-edition
       - run: |
           VERSION=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"]=="wasm-bindgen"))')
@@ -79,7 +82,5 @@ jobs:
           name: renderer-wasm
           path: |
             dist/
-            reports/rust-arena.png
-            reports/original-arena.png
-            reports/reference.json
+            reports/
             Cargo.lock
