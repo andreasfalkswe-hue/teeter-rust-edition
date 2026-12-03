@@ -72,3 +72,5 @@ pub mod hair;
 pub mod board_visual;
 
 pub mod environment;
+
+pub mod game_camera;
