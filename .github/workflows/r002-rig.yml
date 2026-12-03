@@ -1,0 +1,38 @@
+name: Rust R002 rig and live reference capture
+on:
+  push:
+    branches: [port/r002-motion]
+    paths:
+      - tools/capture-rig.mjs
+      - .github/workflows/r002-rig.yml
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreasfalkswe-hue/teeter-graphics-lab
+          ref: 9871d058bf5f5307cb1212f89ad94de5b266d5a7
+          path: reference
+          persist-credentials: false
+      - run: test "$(git -C reference rev-parse HEAD:arena-play-071d-replay.html)" = 48f7f152cc4f5a1e738817614bffcdfbd9e7bf88
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright three@0.180.0 && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --directory reference >/tmp/reference-rig-http.log 2>&1 &
+          node tools/capture-rig.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rig-capture
+          path: |
+            assets/artists-rig.glb
+            reports/
