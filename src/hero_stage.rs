@@ -3,7 +3,7 @@ use bevy::{prelude::*,render::{mesh::PrimitiveTopology,render_asset::RenderAsset
 use std::f32::consts::TAU;
 #[derive(Default)]struct Batch{p:Vec<[f32;3]>,n:Vec<[f32;3]>,c:Vec<[f32;4]>}
 impl Batch{
- fn quad(&mut self,a:Vec3,b:Vec3,c:Vec3,d:Vec3,colors:[[f32;4];4]){let n=(b-a).cross(c-a).normalize_or_zero().to_array();for i in [0,1,2,0,2,3]{self.p.push([a,b,c,d][i].to_array());self.n.push(n);self.c.push(colors[i]);}}
+ fn quad(&mut self,a:Vec3,b:Vec3,c:Vec3,d:Vec3,colors:[[f32;4];4]){let cross=(b-a).cross(c-a);let n=if cross.length_squared()>1e-12{cross.normalize()}else{(c-a).cross(d-a).normalize_or_zero()}.to_array();for i in [0,1,2,0,2,3]{self.p.push([a,b,c,d][i].to_array());self.n.push(n);self.c.push(colors[i]);}}
  fn ring(&mut self,r0:f32,r1:f32,y:f32,n:usize,color:impl Fn(f32,f32)->[f32;4]){for i in 0..n{let a=TAU*i as f32/n as f32;let b=TAU*(i+1) as f32/n as f32;self.quad(polar(r0,y,a),polar(r0,y,b),polar(r1,y,b),polar(r1,y,a),[color(r0,a),color(r0,b),color(r1,b),color(r1,a)]);}}
  fn wall(&mut self,r:f32,y0:f32,y1:f32,n:usize,color:[f32;4],inner:bool){for i in 0..n{let a=TAU*i as f32/n as f32;let b=TAU*(i+1) as f32/n as f32;let p=[polar(r,y0,a),polar(r,y1,a),polar(r,y1,b),polar(r,y0,b)];if inner{self.quad(p[3],p[2],p[1],p[0],[color;4]);}else{self.quad(p[0],p[1],p[2],p[3],[color;4]);}}}
  fn panel(&mut self,r:f32,a:f32,b:f32,y0:f32,y1:f32,color:[f32;4]){self.quad(polar(r,y0,b),polar(r,y1,b),polar(r,y1,a),polar(r,y0,a),[color;4]);}
