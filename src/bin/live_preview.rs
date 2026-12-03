@@ -5,6 +5,10 @@ use teeter_rust_edition::{gesture::Gestures,session::{Frame,Phase,Round}};
 #[path="../pose_runtime.rs"] mod pose_runtime;
 #[path="../pose_samples.rs"] mod pose_samples;
 use pose_runtime::Rig;
+use teeter_rust_edition::environment::{Environment,query_value};
+#[path="../environment_samples.rs"] mod environment_samples;
+#[derive(Resource,Clone,Copy)]struct SelectedEnvironment(Environment);
+fn browser_query()->String{#[cfg(target_arch="wasm32")]{web_sys::window().and_then(|w|w.location().search().ok()).unwrap_or_default()}#[cfg(not(target_arch="wasm32"))]{String::new()}}
 #[path="../board_runtime.rs"] mod board_runtime;
 fn animate_board(world:&mut World){if let Some(frame)=world.resource::<Live>().last_frame{let load=world.resource::<Live>().round.board_load(frame.bend);board_runtime::apply(world,load);}}
 use teeter_rust_edition::{secondary::{self,Balance,Handoff,Head,Role},hair::Hair};
@@ -16,15 +20,18 @@ fn main(){
  App::new().insert_resource(ClearColor(Color::srgb_u8(16,19,25)))
  .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
  .init_resource::<Live>().init_resource::<PoseScene>()
+ .insert_resource(SelectedEnvironment(Environment::parse(query_value(&browser_query(),"scene").unwrap_or("arena"))))
  .add_plugins(DefaultPlugins.set(AssetPlugin{meta_check:bevy::asset::AssetMetaCheck::Never,..default()}).set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
  .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig).chain()).run();
 }
-fn setup(mut commands:Commands,assets:Res<AssetServer>){
+fn setup(mut commands:Commands,assets:Res<AssetServer>,env:Res<SelectedEnvironment>,mut clear:ResMut<ClearColor>){
+ let env=env.0;let config=environment_samples::ENVIRONMENTS[env.index()];*clear=ClearColor(Color::linear_rgb(config.background[0],config.background[1],config.background[2]));info!("TEETER_ENV_SELECTED {} asset={}",env.key(),env.asset());
  commands.spawn(SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("live-artists.glb"))));
  commands.spawn((LiveBoard,Transform::from_xyz(0.,0.72,0.),SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("live-board.glb")))));
- commands.spawn((LiveStage,SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("live-stage.glb")))));
- let c=rig_camera::CAMERA;
- commands.spawn((Camera3d::default(),Camera{hdr:true,..default()},Tonemapping::AcesFitted,Exposure{ev100:5.7},Projection::Perspective(PerspectiveProjection{fov:c[7].to_radians(),near:0.1,far:100.0,..default()}),Transform{translation:Vec3::new(c[0],c[1],c[2]),rotation:Quat::from_xyzw(c[3],c[4],c[5],c[6]),..default()}));
+ commands.spawn((LiveStage,SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(env.asset())))));
+ let c=config.camera;
+ commands.spawn((Camera3d::default(),Camera{hdr:true,..default()},Tonemapping::AcesFitted,Exposure{ev100:5.7},Projection::Perspective(PerspectiveProjection{fov:c[7].to_radians(),near:0.1,far:env.far(),..default()}),Transform{translation:Vec3::new(c[0],c[1],c[2]),rotation:Quat::from_xyzw(c[3],c[4],c[5],c[6]),..default()}));
+ if env!=Environment::Arena{let color=if env==Environment::Castaway{Color::srgb_u8(255,194,140)}else{Color::srgb_u8(185,202,250)};commands.spawn((DirectionalLight{color,illuminance:if env==Environment::Castaway{1800.}else{900.},shadows_enabled:false,..default()},Transform::from_xyz(5.,9.,4.).looking_at(Vec3::ZERO,Vec3::Y)));}
  for (pos,color,lumens) in [(Vec3::new(3.,7.,4.),Color::srgb_u8(255,225,184),1800.),(Vec3::new(-4.,5.,-4.),Color::srgb_u8(141,186,255),2100.),(Vec3::new(0.,6.,-5.),Color::srgb_u8(255,196,138),1250.)]{
  commands.spawn((SpotLight{color,intensity:lumens,range:30.,outer_angle:0.55,inner_angle:0.1925,shadows_enabled:false,..default()},Transform::from_translation(pos).looking_at(Vec3::ZERO,Vec3::Y)));
  }
