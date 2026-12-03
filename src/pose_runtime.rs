@@ -60,6 +60,11 @@ impl Rig{
   }
   if ground{let after=self.limbs.map(|l|self.pos(l[5]).y);self.nodes[0].local.translation.y+=if walk!=0.{before[0].min(before[1])-after[0].min(after[1])}else{(before[0]+before[1]-after[0]-after[1])*0.5};}
  }
+ pub fn local_position(&self,role:&str)->Option<Vec3>{self.roles.get(role).map(|&i|self.pos(i))}
+ pub fn foot_positions(&self)->[Vec3;2]{self.limbs.map(|l|self.pos(l[5]))}
+ pub fn local_spine_head(&mut self,spine:f64,head:f64){let v=(spine/self.spine.len().max(1) as f64) as f32;for b in self.spine.clone(){self.nodes[b].local.rotation=(self.nodes[b].local.rotation*Quat::from_rotation_x(v)).normalize();}self.nodes[self.head].local.rotation=(self.nodes[self.head].local.rotation*Quat::from_rotation_x(head as f32)).normalize();}
+ pub fn landing_offsets(&mut self,m:teeter_rust_edition::secondary::Channels){self.pitch(self.hips,m.hip as f32);let v=(m.spine/self.spine.len().max(1) as f64) as f32;for b in self.spine.clone(){self.pitch(b,v);}for l in self.limbs{self.pitch(l[5],-m.ankle as f32);}self.pitch(self.head,-m.head as f32);}
+ pub fn head_response(&mut self,pitch:f64,yaw:f64){let b=&mut self.nodes[self.head];b.local.rotation=(b.local.rotation*Quat::from_rotation_x(pitch as f32)*Quat::from_rotation_y(yaw as f32)).normalize();}
  pub fn compensate(&mut self,u:f64)->(f32,f32){let center=self.center();let raw=center.length();self.nodes[0].local.translation-=center*cog_gate(u) as f32;(raw,self.center().length())}
  pub fn rotation_of(&self,role:&str)->Option<Quat>{self.roles.get(role).map(|&i|self.nodes[i].local.rotation)}
  pub fn model_translation(&self)->Vec3{self.nodes[0].local.translation}
