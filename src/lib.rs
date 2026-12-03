@@ -60,3 +60,5 @@ mod tests{
 pub mod motion;
 
 pub mod session;
+
+pub mod gesture;
