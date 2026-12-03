@@ -1,0 +1,130 @@
+name: R007 three-environment Rust Bevy gate
+on:
+  push:
+    branches: [port/r007-environments]
+    paths:
+      - src/bin/live_preview.rs
+      - src/session.rs
+      - src/gesture.rs
+      - tools/capture-pose.mjs
+      - src/pose.rs
+      - src/pose_runtime.rs
+      - src/pose_samples.rs
+      - tools/check-live-preview.mjs
+      - web/live-preview.html
+      - Cargo.toml
+      - src/secondary.rs
+      - src/hair.rs
+      - src/board_visual.rs
+      - src/board_runtime.rs
+      - src/environment.rs
+      - src/environment_samples.rs
+      - tools/capture-environment.mjs
+      - .github/workflows/r007-live.yml
+permissions:
+  contents: read
+concurrency:
+  group: r007-live-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreasfalkswe-hue/teeter-graphics-lab
+          ref: 9871d058bf5f5307cb1212f89ad94de5b266d5a7
+          path: reference
+          persist-credentials: false
+      - run: |
+          test "$(git -C reference rev-parse HEAD:arena-play-071d-replay.html)" = 48f7f152cc4f5a1e738817614bffcdfbd9e7bf88
+          test "$(git -C reference rev-parse HEAD:environment-lab/shibuya-play-071d-replay.html)" = 20eb4a7927214b8fd27ad5af710c66c0399c6519
+          test "$(git -C reference rev-parse HEAD:environment-lab/island-play-071d-replay.html)" = 552070de5f7870da362d8a0e5a94f384c26c039b
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright three@0.180.0 && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --directory reference >/tmp/reference-live-http.log 2>&1 &
+          node tools/capture-pose.mjs
+          node tools/capture-environment.mjs shibuya
+          node tools/capture-environment.mjs castaway
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r007-original-environment-assets
+          path: |
+            assets/*.glb
+            reports/*
+  live:
+    needs: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r007-original-environment-assets
+          path: .
+      - run: |
+          python3 - <<'PY'
+          import json,math
+          a=json.load(open('reports/live-assets.json'))['camera']
+          assert len(a)==8 and all(math.isfinite(x) for x in a)
+          open('src/rig_camera.rs','w').write('pub const CAMERA:[f32;8]=['+','.join(f'{x:.9f}' for x in a)+'];\n')
+          r=json.load(open('reports/live-assets.json'))
+          def num(x): 
+              assert math.isfinite(x)
+              return format(x,'.12e')
+          def arr(x): return '['+','.join(num(v) for v in x)+']'
+          out=['use teeter_rust_edition::pose::Pose;', 'pub struct Sample{pub actor:usize,pub pose:Pose,pub ground:bool,pub quats:&\'static[(&\'static str,[f32;4])],pub model:[f32;3],pub center:[f32;3]}','pub const SAMPLES:&[Sample]=&[']
+          for actor in r['artists']:
+              for c,s in zip(r['cases'],actor['samples']):
+                  fields=[]
+                  for key in ['arm','knee','spread','elbow','tuck','point','wide','natural','twistGrip']:
+                      name='twist_grip' if key=='twistGrip' else key
+                      v=c[key]
+                      fields.append(name+':'+(str(v).lower() if isinstance(v,bool) else num(v)))
+                  fields+=['pike:false','walk:0.0','impact:0.0']
+                  qs=','.join('('+json.dumps(q[0])+','+arr(q[1:])+')' for q in s['quats'])
+                  out.append('Sample{actor:'+str(actor['side'])+',pose:Pose{'+','.join(fields)+'},ground:'+str(c['ground']).lower()+',quats:&['+qs+'],model:'+arr(s['model'])+',center:'+arr(s['center'])+'},')
+          assert len(out)==13
+          out.append('];')
+          open('src/pose_samples.rs','w').write('\n'.join(out)+'\n')
+          samples=[dict(camera=r['camera'],background=[0.02,0.025,0.04],fog=0.0)]+[json.load(open('reports/'+e+'-environment.json')) for e in ['shibuya','castaway']]
+          defs=['Sample{camera:'+arr(s['camera'])+',background:'+arr(s['background'])+',fog:'+num(s['fog'])+'}' for s in samples]
+          open('src/environment_samples.rs','w').write('#[derive(Clone,Copy)]pub struct Sample{pub camera:[f32;8],pub background:[f32;3],pub fog:f32}\npub const ENVIRONMENTS:[Sample;3]=['+','.join(defs)+'];\n')
+          PY
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: r002-rig-wasm
+      - run: cargo test --lib --no-default-features
+      - run: cargo build --release --target wasm32-unknown-unknown --features renderer --bin live-preview
+      - run: |
+          VERSION=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"]=="wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+          mkdir -p dist/assets
+          wasm-bindgen target/wasm32-unknown-unknown/release/live-preview.wasm --target web --out-dir dist --out-name teeter
+          cp web/live-preview.html dist/index.html
+          cp assets/*.glb dist/assets/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright pngjs && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8766 --directory dist >/tmp/rust-live-http.log 2>&1 &
+          for env in arena shibuya castaway; do node tools/check-live-preview.mjs "$env"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r007-environment-preview
+          path: |
+            dist/
+            reports/
