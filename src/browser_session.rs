@@ -38,11 +38,13 @@ mod platform{
   if let Some(e)=d.get_element_by_id("musicToggle"){let toggle=Closure::<dyn FnMut(Event)>::new(move |_|{activate();SOUND.with(|s|{if let Some(st)=s.borrow_mut().as_mut(){st.prefs.music=!st.prefs.music;if let Some(a)=&st.audio{a.music_bus.gain().set_value(if st.prefs.music{0.65*0.85*st.prefs.music_volume as f32/100.}else{0.});}button(st.prefs.music);bevy::log::info!("TEETER_MUSIC_TOGGLE enabled={}",st.prefs.music);}})});let _=e.add_event_listener_with_callback("click",toggle.as_ref().unchecked_ref());toggle.forget();}
  }
  pub fn hit(kind:Hit,power:f64){SOUND.with(|s|{if let Some(st)=s.borrow().as_ref(){if !st.prefs.sfx{return}if let Some(a)=&st.audio{if a.ctx.state()!=AudioContextState::Running{return}let result=(||->Result<(),JsValue>{let b=buffer(&a.ctx,&audio_synth::hit(kind,power))?;let source=a.ctx.create_buffer_source()?;source.set_buffer(Some(&b));source.connect_with_audio_node(&a.sfx_bus)?;source.start()?;Ok(())})();if result.is_ok(){bevy::log::info!("TEETER_AUDIO_HIT {:?}",kind);}}}});}
+ pub fn set_quality(q:u8){if let Some(e)=document().and_then(|d|d.get_element_by_id("qualityLive")).and_then(|e|e.dyn_into::<web_sys::HtmlInputElement>().ok()){e.set_value(&q.to_string());}}
+ pub fn quality()->Option<u8>{document()?.get_element_by_id("qualityLive")?.dyn_into::<web_sys::HtmlInputElement>().ok()?.value().parse::<u8>().ok().map(|q|q.min(100))}
  pub fn audio_status(){SOUND.with(|s|{if let Some(st)=s.borrow_mut().as_mut(){if let Some(a)=&st.audio{if !st.reported&&a.ctx.state()==AudioContextState::Running{st.reported=true;bevy::log::info!("TEETER_AUDIO_RUNNING Rust PCM loop");}}}});}
 }
 #[cfg(not(target_arch="wasm32"))]
 mod platform{
  use super::*;
- pub fn preferences()->Preferences{Preferences::default()}pub fn load(_: &str)->Profile{Profile::default()}pub fn remember(_: &str){}pub fn save(_: &str,_:&Profile)->bool{false}pub fn id()->String{"native-preview".into()}pub fn dpr()->f64{1.}pub fn text(_: &str,_:&str){}pub fn show(_: &str,_:bool){}pub fn install_audio(_: &Preferences){}pub fn hit(_:Hit,_:f64){}pub fn audio_status(){}
+ pub fn preferences()->Preferences{Preferences::default()}pub fn load(_: &str)->Profile{Profile::default()}pub fn remember(_: &str){}pub fn save(_: &str,_:&Profile)->bool{false}pub fn id()->String{"native-preview".into()}pub fn dpr()->f64{1.}pub fn text(_: &str,_:&str){}pub fn show(_: &str,_:bool){}pub fn install_audio(_: &Preferences){}pub fn hit(_:Hit,_:f64){}pub fn audio_status(){}pub fn set_quality(_:u8){}pub fn quality()->Option<u8>{None}
 }
 pub use platform::*;
