@@ -1,0 +1,93 @@
+name: R003 live Rust Bevy gate
+on:
+  push:
+    branches: [port/r003-state]
+    paths:
+      - src/bin/live_preview.rs
+      - src/session.rs
+      - src/gesture.rs
+      - tools/capture-live.mjs
+      - tools/check-live-preview.mjs
+      - web/live-preview.html
+      - Cargo.toml
+      - .github/workflows/r003-live.yml
+permissions:
+  contents: read
+concurrency:
+  group: r003-live-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreasfalkswe-hue/teeter-graphics-lab
+          ref: 9871d058bf5f5307cb1212f89ad94de5b266d5a7
+          path: reference
+          persist-credentials: false
+      - run: test "$(git -C reference rev-parse HEAD:arena-play-071d-replay.html)" = 48f7f152cc4f5a1e738817614bffcdfbd9e7bf88
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright three@0.180.0 && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --directory reference >/tmp/reference-live-http.log 2>&1 &
+          node tools/capture-live.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r003-original-live-assets
+          path: |
+            assets/live-*.glb
+            reports/live-*
+  live:
+    needs: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r003-original-live-assets
+          path: .
+      - run: |
+          python3 - <<'PY'
+          import json,math
+          a=json.load(open('reports/live-assets.json'))['camera']
+          assert len(a)==8 and all(math.isfinite(x) for x in a)
+          open('src/rig_camera.rs','w').write('pub const CAMERA:[f32;8]=['+','.join(f'{x:.9f}' for x in a)+'];\n')
+          PY
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: r002-rig-wasm
+      - run: cargo test --lib --no-default-features
+      - run: cargo build --release --target wasm32-unknown-unknown --features renderer --bin live-preview
+      - run: |
+          VERSION=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"]=="wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+          mkdir -p dist/assets
+          wasm-bindgen target/wasm32-unknown-unknown/release/live-preview.wasm --target web --out-dir dist --out-name teeter
+          cp web/live-preview.html dist/index.html
+          cp assets/live-*.glb dist/assets/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright pngjs && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8766 --directory dist >/tmp/rust-live-http.log 2>&1 &
+          node tools/check-live-preview.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r003-live-preview
+          path: |
+            dist/
+            reports/
