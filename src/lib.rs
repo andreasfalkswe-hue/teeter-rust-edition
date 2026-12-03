@@ -70,3 +70,5 @@ pub mod secondary;
 pub mod hair;
 
 pub mod board_visual;
+
+pub mod environment;
