@@ -66,3 +66,5 @@ pub mod gesture;
 pub mod pose;
 
 pub mod secondary;
+
+pub mod hair;
