@@ -5,6 +5,11 @@ use teeter_rust_edition::{gesture::Gestures,session::{Frame,Phase,Round}};
 #[path="../pose_runtime.rs"] mod pose_runtime;
 #[path="../pose_samples.rs"] mod pose_samples;
 use pose_runtime::Rig;
+#[path="../browser_session.rs"] mod browser_session;
+use teeter_rust_edition::{preferences::Preferences,scoring::{self,Mode as GameMode,Event,Profile},audio_synth::Hit};
+#[derive(Resource)]struct SessionUi{prefs:Preferences,profile:Profile,id:String,blocked:bool,finished:bool,last_count:u32,last_phase:Phase,last_hud:f64,score:scoring::Score,quality_applied:Option<u8>}
+impl SessionUi{fn new(prefs:Preferences)->Self{let profile=browser_session::load(&prefs.player);let blocked=prefs.mode==GameMode::Career&&!profile.career.unlocked(prefs.env);Self{prefs,profile,id:browser_session::id(),blocked,finished:false,last_count:0,last_phase:Phase::Wait,last_hud:-1.,score:Default::default(),quality_applied:None}}}
+
 use teeter_rust_edition::game_camera::{self,Mode as CameraMode};
 #[derive(Component)]struct LiveCamera;
 #[derive(Resource)]struct CameraState{mode:CameraMode,view:Option<game_camera::Camera>,reported:bool}
@@ -26,13 +31,14 @@ use teeter_rust_edition::{secondary::{self,Balance,Handoff,Head,Role},hair::Hair
 #[derive(Resource)]struct Live{round:Round,gestures:Gestures,ready:bool,start:f64,air_reported:bool,board_reported:bool,landings:u32,last_frame:Option<Frame>,dt:f64,clock:f64}
 impl Default for Live{fn default()->Self{Self{round:Round::new(false,0.),gestures:Gestures::default(),ready:false,start:0.,air_reported:false,board_reported:false,landings:0,last_frame:None,dt:0.,clock:0.}}}
 fn main(){
+ let prefs=browser_session::preferences();let timed=prefs.mode.timed();let env=prefs.env;let camera=prefs.camera;let session=SessionUi::new(prefs.clone());browser_session::remember(&prefs.player);browser_session::install_audio(&prefs);browser_session::set_quality(prefs.quality);browser_session::text("sceneName",env.key());browser_session::text("modeName",prefs.mode.key());browser_session::text("playerName",if prefs.player.is_empty(){"GUEST"}else{&prefs.player});if session.blocked{browser_session::text("status","Environment locked: earn XP in Arena or select Free Mode.");}else{browser_session::text("status","Loading original scene…");}
  App::new().insert_resource(ClearColor(Color::srgb_u8(16,19,25)))
  .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
- .init_resource::<Live>().init_resource::<PoseScene>()
- .insert_resource(SelectedEnvironment(Environment::parse(query_value(&browser_query(),"scene").unwrap_or("arena"))))
- .insert_resource(CameraState{mode:CameraMode::parse(query_value(&browser_query(),"camera").unwrap_or("dynamic")),view:None,reported:false})
+ .insert_resource(Live{round:Round::new(timed,0.),..Default::default()}).init_resource::<PoseScene>().insert_resource(session)
+ .insert_resource(SelectedEnvironment(env))
+ .insert_resource(CameraState{mode:camera,view:None,reported:false})
  .add_plugins(DefaultPlugins.set(AssetPlugin{meta_check:bevy::asset::AssetMetaCheck::Never,..default()}).set(WindowPlugin{primary_window:Some(Window{canvas:Some("#game".into()),fit_canvas_to_parent:true,..default()}),..default()}))
- .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig,camera_update).chain()).run();
+ .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig,camera_update,session_update,quality_update).chain()).run();
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>,env:Res<SelectedEnvironment>,mut clear:ResMut<ClearColor>){
  let env=env.0;let config=environment_samples::ENVIRONMENTS[env.index()];*clear=ClearColor(Color::linear_rgb(config.background[0],config.background[1],config.background[2]));info!("TEETER_ENV_SELECTED {} asset={}",env.key(),env.asset());
@@ -46,13 +52,13 @@ fn setup(mut commands:Commands,assets:Res<AssetServer>,env:Res<SelectedEnvironme
  commands.spawn((SpotLight{color,intensity:lumens,range:30.,outer_angle:0.55,inner_angle:0.1925,shadows_enabled:false,..default()},Transform::from_translation(pos).looking_at(Vec3::ZERO,Vec3::Y)));
  }
 }
-fn live(mut s:ResMut<Live>,time:Res<Time<Real>>,windows:Query<&Window,With<PrimaryWindow>>,mut touches:EventReader<TouchInput>,mouse:Res<ButtonInput<MouseButton>>,
+fn live(mut s:ResMut<Live>,ui:Res<SessionUi>,time:Res<Time<Real>>,windows:Query<&Window,With<PrimaryWindow>>,mut touches:EventReader<TouchInput>,mouse:Res<ButtonInput<MouseButton>>,
  mut nodes:Query<(&Name,&mut Transform),Without<LiveBoard>>,mut board:Query<(&mut Transform,Option<&Children>),With<LiveBoard>>,stage:Query<&Children,With<LiveStage>>){
- let Ok(win)=windows.single()else{return};let Ok((mut bt,board_children))=board.single_mut()else{return};
+ if ui.blocked{touches.clear();return;}let Ok(win)=windows.single()else{return};let Ok((mut bt,board_children))=board.single_mut()else{return};
  if !s.ready{
  let mut names=[false;4];for(n,_)in &mut nodes{match n.as_str(){"teeter_artist_0"=>names[0]=true,"teeter_artist_1"=>names[1]=true,"teeter_pivot_0"=>names[2]=true,"teeter_pivot_1"=>names[3]=true,_=>{}}}
  if !names.iter().all(|v|*v)||board_children.is_none()||stage.is_empty(){touches.clear();return;}
- s.start=time.elapsed_secs_f64();s.ready=true;info!("TEETER_LIVE_READY actual original rig and board, no recorded clip");
+ s.start=time.elapsed_secs_f64();s.ready=true;browser_session::text("status","Ready · touch controls");info!("TEETER_LIVE_READY actual original rig and board, no recorded clip");
  }
  let now=(time.elapsed_secs_f64()-s.start)*1000.;let w=win.width() as f64;let h=win.height() as f64;let c=s.round.gesture_context();
  for e in touches.read(){let x=e.position.x as f64;let y=e.position.y as f64;match e.phase{TouchPhase::Started=>s.gestures.start(e.id,x,y,w,c),TouchPhase::Moved=>s.gestures.moved(e.id,x,y,w,h,now,c),TouchPhase::Ended|TouchPhase::Canceled=>s.gestures.end(e.id)}}
@@ -151,4 +157,22 @@ fn animate_rig(world:&mut World){
  if state.idle.is_none()&&frame.phase==Phase::Wait{state.idle=Some(current);}
  if !state.reported&&frame.phase==Phase::Air{if let Some(base)=state.idle{let changed=current.iter().flatten().zip(base.iter().flatten()).filter(|(a,b)|a.dot(**b).abs()<0.999).count();if changed>=3{state.reported=true;info!("TEETER_POSE_LIVE changed_joints={} no playback",changed);}}}
  world.insert_resource(state);
+}
+
+fn session_update(s:Res<Live>,mut ui:ResMut<SessionUi>){
+ browser_session::audio_status();if ui.blocked{return}let Some(f)=s.last_frame else{return};
+ if f.phase==Phase::Air&&ui.last_phase!=Phase::Air{browser_session::hit(Hit::Launch,f.energy);}
+ if f.count>ui.last_count{browser_session::hit(if f.phase==Phase::Failure{Hit::Crash}else{Hit::Landing},f.energy);}
+ let new_landing=f.count!=ui.last_count;ui.last_count=f.count;ui.last_phase=f.phase;
+ if ui.prefs.mode.timed()&&(new_landing||f.done&&!ui.finished){let events=s.round.events.iter().map(Event::from).collect::<Vec<_>>();ui.score=scoring::score(&events,if f.done{60.}else{59.999999});if new_landing{info!("TEETER_SCORE_LIVE hops={} total={} mode={}",ui.score.hops,ui.score.total,ui.prefs.mode.key());}}
+ if f.done&&ui.prefs.mode.timed()&&!ui.finished{ui.finished=true;let events=s.round.events.iter().map(Event::from).collect::<Vec<_>>();let assisted=s.round.events.iter().any(|e|e.assisted);
+  let mode=ui.prefs.mode;let env=ui.prefs.env;let id=ui.id.clone();let player=ui.prefs.player.clone();let mut result=format!("{} COMPLETE · {} POINTS · {} JUMPS",mode.key().to_uppercase(),(ui.score.total*100.).round() as u64,ui.score.hops);
+  if mode==GameMode::Career{if let Some(gain)=ui.profile.commit(env,id,&events,assisted){let stored=browser_session::save(&player,&ui.profile);result+=&format!(" · +{gain} XP{}",if stored{""}else{" (not saved)"});info!("TEETER_CAREER_COMMIT gain={} stored={} completed={}",gain,stored,ui.profile.career.completed);}}
+  browser_session::text("result",&result);browser_session::show("resultPanel",true);info!("TEETER_ROUND_COMPLETE mode={} hops={} score={}",mode.key(),ui.score.hops,ui.score.total);
+ }
+ if s.clock-ui.last_hud>=0.15||new_landing{ui.last_hud=s.clock;browser_session::text("jumps",&f.count.to_string());if ui.prefs.mode.timed(){browser_session::text("timer",&format!("{:.0}",(60.-s.round.elapsed()).max(0.).ceil()));browser_session::text("score",&format!("{}",(ui.score.total*100.).round() as u64));browser_session::text("xp",&format!("{}",ui.profile.career.xp));}else{browser_session::text("timer","FREE");browser_session::text("score","—");browser_session::text("xp","—");}}
+}
+fn quality_update(mut ui:ResMut<SessionUi>,mut windows:Query<&mut Window,With<PrimaryWindow>>){
+ if let Some(q)=browser_session::quality(){ui.prefs.quality=q;}let q=ui.prefs.quality;
+ if ui.quality_applied==Some(q){return}let Ok(mut w)=windows.single_mut()else{return};let dpr=browser_session::dpr();let cap=ui.prefs.render_cap();w.resolution.set_scale_factor_override(if dpr>cap{Some(cap as f32)}else{None});ui.quality_applied=Some(q);browser_session::text("qualityValue",&q.to_string());info!("TEETER_QUALITY q={} cap={} dpr={}",q,cap,dpr);
 }
