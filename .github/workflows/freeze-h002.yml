@@ -1,0 +1,45 @@
+name: Freeze H002 experimental visual comparison
+on:
+  push:
+    branches: [release/h002-safari]
+    paths: ['.github/workflows/freeze-h002.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  freeze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gate successful build and Chromium checks; preserve known WebKit limitation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/${{ github.repository }}/actions/runs/47133175800 --jq '.head_sha' | grep -Fx 07f5ffb9b63c1396c53ae9e750ff844c5ab7fbac
+          for j in 144348131740 144348677806 144353664052 144353664169; do gh api repos/${{ github.repository }}/actions/jobs/$j --jq '.conclusion' | grep -Fx success; done
+          gh api repos/${{ github.repository }}/actions/artifacts/15738882664 --jq '.digest' | grep -Fx sha256:bd8011accf294c9fc4db72928263c7873f5b921e9c7127e49008aa14fda1574a
+      - uses: actions/checkout@v4
+        with:
+          ref: release/h002-safari
+      - uses: actions/download-artifact@v4
+        with:
+          name: h002-hero-build
+          run-id: 47133175800
+          github-token: ${{ github.token }}
+          path: /tmp/h002-tested
+      - run: |
+          set -euo pipefail
+          cd /tmp/h002-tested
+          sha256sum -c reports/build-sha256.txt
+          grep -q 'H002 · RUST / BEVY' dist/index.html
+          test "$(od -An -tx1 -N4 dist/teeter_bg.wasm | tr -d ' \n')" = 0061736d
+          test ! -e "$GITHUB_WORKSPACE/hero-h002"
+          cp -a dist "$GITHUB_WORKSPACE/hero-h002"
+          cd "$GITHUB_WORKSPACE"
+          find hero-h002 -type f -print0 | sort -z | xargs -0 sha256sum > h002-release-sha256.txt
+          git add hero-h002 h002-release-sha256.txt
+          git diff --cached --name-status
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Freeze exact H002 experimental hero artifact; WebKit render cap not verified'
+          git push origin HEAD:release/h002-safari
