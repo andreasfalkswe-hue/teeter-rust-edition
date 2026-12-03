@@ -1,0 +1,21 @@
+name: R005 secondary native gate
+on:
+  push:
+    branches: [port/r005-secondary]
+    paths:
+      - src/secondary.rs
+      - src/hair.rs
+      - src/lib.rs
+      - .github/workflows/r005-secondary.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --lib --no-default-features
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --lib --no-default-features --target wasm32-unknown-unknown
