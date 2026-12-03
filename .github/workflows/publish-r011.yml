@@ -1,0 +1,48 @@
+name: Publish exact tested R011 Safari candidate
+on:
+  push:
+    branches: [release/r011-safari]
+    paths: ['.github/workflows/publish-r011.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Gate exact successful build and artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/${{ github.repository }}/actions/runs/47107307832 --jq '[.head_sha,.conclusion] | @tsv' | grep -Fx $'e0faed0d36e425674e3fd33c4972c22ba10c38b6\tsuccess'
+          gh api repos/${{ github.repository }}/actions/artifacts/15721252576 --jq '.digest' | grep -Fx sha256:a67e10b1096ccd10fc366ace8878ea81538a2082d954c4222d5cebe125edd704
+      - uses: actions/checkout@v4
+        with:
+          ref: release/r011-safari
+      - uses: actions/download-artifact@v4
+        with:
+          name: r011-integrated-build
+          run-id: 47107307832
+          github-token: ${{ github.token }}
+          path: /tmp/r011-tested
+      - name: Copy exact tested static build to isolated release branch
+        run: |
+          set -euo pipefail
+          cd /tmp/r011-tested
+          sha256sum -c reports/build-sha256.txt
+          grep -F 'R011 – Rust/Bevy Integration Lab' dist/index.html
+          test "$(od -An -tx1 -N4 dist/teeter_bg.wasm | tr -d ' \n')" = 0061736d
+          test -s dist/assets/stage-shibuya.glb
+          test -s dist/assets/stage-castaway.glb
+          test ! -e "$GITHUB_WORKSPACE/safari-r011"
+          cp -a dist "$GITHUB_WORKSPACE/safari-r011"
+          cd "$GITHUB_WORKSPACE"
+          find safari-r011 -type f -print0 | sort -z | xargs -0 sha256sum > r011-safari-sha256.txt
+          git add safari-r011 r011-safari-sha256.txt
+          git diff --cached --name-status
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Freeze exact tested R011 Safari candidate artifact 15721252576'
+          git push origin HEAD:release/r011-safari
