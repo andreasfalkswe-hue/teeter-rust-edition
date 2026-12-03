@@ -66,7 +66,7 @@ pub struct Input{pub hands:[Hand;2],pub start_press:bool,pub launch:bool,pub pre
 #[derive(Clone,Debug,PartialEq)]
 pub struct Landing{pub elapsed:f64,pub artist:usize,pub flips:i32,pub pose:usize,pub twists:f64,pub transfer:bool,pub crash:bool,pub assisted:bool,pub quality:f64,pub rotation:f64,pub twist:f64,pub pose_weights:[f64;3]}
 #[derive(Clone,Copy,Debug)]
-pub struct Frame{pub phase:Phase,pub t:f64,pub side:usize,pub count:u32,pub energy:f64,pub quality:f64,pub angle:f64,pub bend:[f64;2],pub airborne:Option<usize>,pub position:Option<[f64;3]>,pub flip:f64,pub twist:f64,pub finishing:bool,pub done:bool}
+pub struct Frame{pub phase:Phase,pub t:f64,pub side:usize,pub count:u32,pub energy:f64,pub quality:f64,pub angle:f64,pub bend:[f64;2],pub airborne:Option<usize>,pub position:Option<[f64;3]>,pub flip:f64,pub twist:f64,pub finishing:bool,pub done:bool,pub pose:[crate::pose::Pose;2],pub flight_u:f64}
 pub struct Round{
  core:Core, pub events:Vec<Landing>, pub finishing:bool,pub done:bool,
  start_ms:f64,deadline:Option<f64>,now_ms:f64,press_at:Option<f64>,launch_at:Option<f64>,forward_at:Option<f64>,start_press:bool,
@@ -113,12 +113,12 @@ impl Round{
  if self.finishing{input=Input::default();}
  if input.start_press{self.start_press=true;}if input.launch{self.launch_at=Some(now_ms);}if input.press{self.press_at=Some(now_ms);}if input.forward{self.forward_at=Some(now_ms);}
  let j=self.side();let o=1-j;let low=if j==0{limit()}else{-limit()};let high=-low;self.core.tick(dt);let t=self.time();let mut angle=self.angle;
- let mut airborne=None;let mut pos=None;let mut flip=0.;let mut twist=0.;let mut bend=[0.;2];
+ let mut airborne=None;let mut pos=None;let mut flip=0.;let mut twist=0.;let mut bend=[0.;2];let mut poses=input.hands.map(|h|crate::pose::Pose::hand(h.value));let mut flight_u=0.;
  match self.phase(){
- Phase::Settling=>{let amp=(-t*1.65).exp();angle=self.settle_angle*amp*(t*8.).cos();for i in 0..2{bend[i]=0.035*amp*(0.5+0.5*(t*8.+i as f64*PI).sin());}
+ Phase::Settling=>{let amp=(-t*1.65).exp();angle=self.settle_angle*amp*(t*8.).cos();for i in 0..2{let load=amp*(0.5+0.5*(t*8.+i as f64*PI).sin());bend[i]=0.035*load;poses[i].knee+=0.18*load;}
  let action=self.core.action(self.start_press,age(now_ms,self.launch_at),self.finishing);if action==1{self.start_press=false;self.cmd(1,0.,0.);self.drive_from=angle;}else if action==2{self.cmd(2,0.,0.);angle=0.;if self.finishing{self.done=true;}}}
  Phase::Wait=>{if self.finishing{angle=0.;self.clear_gestures();}if self.core.action(self.start_press,age(now_ms,self.launch_at),self.finishing)==1{self.start_press=false;self.cmd(1,0.,0.);self.drive_from=angle;}}
- Phase::Drive=>{let q=clamp(t/0.32);angle=lerp(self.drive_from,high,smooth(q));bend[o]=0.21*(PI*q).sin();if self.core.action(false,f64::INFINITY,self.finishing)==3{self.cmd(3,0.,0.);self.launch(angle,input.hands[j]);}}
+ Phase::Drive=>{let q=clamp(t/0.32);angle=lerp(self.drive_from,high,smooth(q));bend[o]=0.21*(PI*q).sin();poses[o].knee+=0.25*(PI*q).sin();if self.core.action(false,f64::INFINITY,self.finishing)==3{self.cmd(3,0.,0.);self.launch(angle,input.hands[j]);}}
  Phase::Air=>{
  let d=self.duration;let u=clamp(t/d);let h=input.hands[j];let landing=contact_window(d-t,d);
  if input.transfer&&self.twist.straight_lock&&!self.flight.spin&&(0.20..=0.80).contains(&u)&&self.energy()>=0.60&&!self.transfer&&self.next_side.is_none(){self.next_side=Some(j);}
@@ -131,7 +131,7 @@ impl Round{
  flip=if self.forward{self.flight.rotation}else{-self.flight.rotation};twist=self.twist.angle;
  if self.transfer{angle=lerp(high,-high,smooth((u-0.45)/0.55));}
  let p0=self.foot(j,self.from,bend);let p1=self.foot(if self.transfer{o}else{j},if self.transfer{-high}else{high},bend);
- let mut p=mix(p0,p1,u);p[1]+=0.5*G*d*d*u*(1.-u);pos=Some(p);
+ let mut p=mix(p0,p1,u);p[1]+=0.5*G*d*d*u*(1.-u);pos=Some(p);flight_u=u;poses[j]=crate::pose::Pose::air(u,self.flight.tuck,self.twist.velocity,self.twist.dir);if u<0.15{poses[o].knee+=0.15*smooth((u-0.70)/0.30);}
  if u>=1.{let(q,_deg,failed)=landing_quality(self.flight.rotation,self.twist.angle,self.flight.velocity,self.twist.velocity,self.flight.spin,self.flight.tuck,self.final_assist);
  self.cmd(12,q,0.);if self.deadline.is_some(){let n=round_js(self.flight.rotation/(2.*PI)) as i32;let mut pose=0;for i in 1..3{if self.pose_weights[i]>self.pose_weights[pose]{pose=i;}}self.events.push(Landing{elapsed:self.elapsed(),artist:self.artists[j],flips:if self.forward{-n}else{n},pose:if n==0{0}else{pose},twists:round_js(self.twist.angle.abs()/PI)/2.,transfer:self.transfer,crash:failed,assisted:self.final_assist,quality:q,rotation:self.flight.rotation/(2.*PI),twist:self.twist.angle/(2.*PI),pose_weights:self.pose_weights});}
  self.land_flip=flip;self.land_twist=twist;if self.transfer{self.artists.swap(0,1);self.land_twist=0.;self.cmd(5,0.,0.);self.transfer=false;airborne=Some(o);self.next_side=None;}
@@ -141,13 +141,13 @@ impl Round{
  let y=self.fall_y.get_or_insert(p[1]);if q<0.48{self.fall_v-=G*dt;*y+=self.fall_v*dt;}else{*y=lerp(*y,0.,1.-(-dt*7.).exp());}p[1]=*y;pos=Some(mix(p,self.foot(j,angle,bend),walk));
  let initial=self.land_flip.sin().atan2(self.land_flip.cos());let roll=smooth((t-0.18)/0.40)*(1.-smooth((t-0.72)/0.65));let z=(t-0.20).max(0.);let recoil=(z*12.).sin()*(-z*3.1).exp();let end=self.fall_dir*PI*(0.49+0.085*roll+0.045*recoil);flip=lerp(initial,end,smooth(t*(1.5+3_f64.min(self.fall_speed*0.22))))*(1.-rise);
  let yaw=if self.fall_yaw==0.{self.fall_dir*0.35}else{self.fall_yaw.signum()};twist=(self.land_twist.sin().atan2(self.land_twist.cos())+0.28*(PI*roll).sin()*yaw)*(1.-rise);
- let action=self.core.action(false,f64::INFINITY,self.finishing);if action==4{self.stop();}else if action==2{self.cmd(8,0.,0.);self.clear_gestures();}}
+ poses[j]=crate::pose::Pose::failure(t,q,walk,rise);poses[o].knee+=0.12*(PI*q).sin();let action=self.core.action(false,f64::INFINITY,self.finishing);if action==4{self.stop();}else if action==2{self.cmd(8,0.,0.);self.clear_gestures();}}
  Phase::Press=>{let q=clamp(t/0.30);let load=(PI*q).sin();angle=high*(1.-2.*smooth(q));let lf=self.land_flip.sin().atan2(self.land_flip.cos());let lt=self.land_twist.sin().atan2(self.land_twist.cos());let k=1.-smooth(q/0.78);
- if q<0.90{airborne=Some(j);pos=Some(self.foot(j,angle,bend));flip=lf*k;twist=lt*k;}bend[j]=(0.15+0.075*self.energy())*load;bend[o]=0.058*load;
+ if q<0.90{airborne=Some(j);pos=Some(self.foot(j,angle,bend));flip=lf*k;twist=lt*k;}bend[j]=(0.15+0.075*self.energy())*load;bend[o]=0.058*load;let balance=lf*load;poses[j].knee+=0.48*load+0.18*balance.abs();poses[j].arm+=balance*0.85;poses[j].spread+=balance.abs()*0.75;poses[j].impact=balance.abs()*0.62;poses[o].knee+=0.25*load;poses[o].arm-=balance*0.25;
  let action=self.core.action(false,f64::INFINITY,self.finishing);if action==4{self.stop();}else if action==3||action==5{let next=self.cmd(9,age(now_ms,self.press_at),age(now_ms,self.launch_at));if next==5{self.cmd(10,0.,0.);self.settle_angle=angle;self.clear_gestures();}else{self.launch(angle,input.hands[self.side()]);}}}
  }
  self.angle=angle;self.flex.step(dt,bend);
- Frame{phase:self.phase(),t:self.time(),side:self.side(),count:self.count(),energy:self.energy(),quality:self.core.quality(),angle,bend,airborne,position:pos,flip,twist,finishing:self.finishing,done:self.done}
+ Frame{phase:self.phase(),t:self.time(),side:self.side(),count:self.count(),energy:self.energy(),quality:self.core.quality(),angle,bend,airborne,position:pos,flip,twist,finishing:self.finishing,done:self.done,pose:poses,flight_u}
  }
 }
 #[cfg(test)]
