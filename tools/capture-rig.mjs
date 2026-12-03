@@ -40,7 +40,7 @@ try {
  await wait(()=>window.arena49.state().count>=1);
  const landing=await page.evaluate(()=>window.arena49.state());
  console.log('FIRST_HOP '+JSON.stringify(landing));
- const second=landing.count>=2;
+ const second=false; // This capture certifies only the first actual hop.
  const dl=page.waitForEvent('download',{timeout:120000});
  const report=await page.evaluate(async({cog,second,landing})=>{
    const {T,bodies,nodes,hairStates}=window.__portRig();
@@ -72,7 +72,12 @@ try {
    });
    roots.forEach(o=>o.updateMatrixWorld(true));
    const animation=new T.AnimationClip('071D captured live input',times.at(-1),tracks);
-   const data=await new GLTFExporter().parseAsync([...roots,...hair],{binary:true,trs:true,onlyVisible:false,animations:[animation]});
+   // GLTFExporter r180 resolves every track against input[0], not all input roots.
+   // Put both artists and detached hair under one export scene; preserve world transforms.
+   const exportScene=new T.Scene();exportScene.name='TEETER_071D_artists';
+   for(const o of [...roots,...hair])exportScene.attach(o);
+   exportScene.updateMatrixWorld(true);
+   const data=await new GLTFExporter().parseAsync(exportScene,{binary:true,trs:true,onlyVisible:false,animations:[animation]});
    const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download='artists-rig.glb';a.click();
    return {artists:bodies.map(b=>b.profile.sex),frames:clip.count,duration:clip.duration,nodes:nodes.length,tracks:tracks.length,visibilityChanges,originalNames,cog,secondArtistJump:second,firstLanding:landing,boardCameraFrames:times.map((t,i)=>Array.from(samples.slice(i*clip.stride,i*clip.stride+11))),cameraRotation:Array.from(clip.camRotation)};
  },{cog,second,landing});
@@ -83,7 +88,9 @@ try {
  const json=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString());
  const channels=json.animations?.[0]?.channels??[];
  assert.ok(json.skins?.length>=2,'Expected actual skin joints');
- assert.ok(channels.length>=report.tracks*.95,'Exporter dropped animation channels');
+ assert.equal(channels.length,report.tracks,'Exporter dropped animation channels');
+ assert.ok(channels.every(c=>Number.isInteger(c.target.node)&&json.nodes[c.target.node]),'Animation target missing');
+ assert.ok(json.skins.every(s=>s.joints.every(j=>Number.isInteger(j)&&json.nodes[j])),'Skin joint missing');
  assert.equal(report.artists.length,2);
  fs.writeFileSync('reports/rig-capture.json',JSON.stringify({...report,glb:{skins:json.skins.length,channels:channels.length,meshes:json.meshes.length,bytes:glb.length}},null,2));
  console.log('RIG_CAPTURE '+JSON.stringify({frames:report.frames,seconds:report.duration,nodes:report.nodes,tracks:report.tracks,skins:json.skins.length,channels:channels.length,secondArtistJump:second,visibilityChanges:report.visibilityChanges}));
