@@ -1,7 +1,7 @@
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import {chromium} from 'playwright';
 const source=fs.readFileSync('reference/arena-play-071d-replay.html','utf8');
 assert.ok(/<\/script><\/html>\s*$/.test(source));
-fs.writeFileSync('reference/arena-rust-live-capture.html',source.replace(/<\/script><\/html>\s*$/,`window.__portLive=()=>({T,bodies,hairStates,board,scene,camera,pose,cogCenter071,neutralBoard:()=>{bend.fill(0);flexRing.fill(0);updateBoard(0);}});</script></html>`));
+fs.writeFileSync('reference/arena-rust-live-capture.html',source.replace(/<\/script><\/html>\s*$/,`window.__portLive=()=>({T,bodies,hairStates,board,plank,pads,scene,camera,pose,cogCenter071,neutralBoard:()=>{bend.fill(0);flexRing.fill(0);updateBoard(0);}});</script></html>`));
 fs.mkdirSync('reports',{recursive:true});fs.mkdirSync('assets',{recursive:true});
 const browser=await chromium.launch({args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
@@ -14,7 +14,7 @@ try{
  const dl=page.waitForEvent('download',{timeout:120000});
  const meta=await page.evaluate(async()=>{
   window.replay68.suspend(true);
-  const {T,bodies,hairStates,board,scene,camera,pose,cogCenter071,neutralBoard}=window.__portLive();const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+  const {T,bodies,hairStates,board,plank,pads,scene,camera,pose,cogCenter071,neutralBoard}=window.__portLive();const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
   const save=async(o,name,visible)=>{const bytes=await new GLTFExporter().parseAsync(o,{binary:true,trs:true,onlyVisible:visible});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'model/gltf-binary'}));a.download=name;a.click();};
   const rig=new T.Scene();rig.name='TEETER_original_live_artists';
   const cases=[
@@ -37,7 +37,7 @@ try{
    return {side:i,sex:b.profile.sex,pivot:p,samples};});
   const boardY=board.position.y;const cam=[...camera.position.toArray(),...camera.quaternion.toArray(),camera.fov];
   await save(rig,'live-artists.glb',false);
-  window.__liveExportBoard=async()=>{neutralBoard();const copy=board.clone(true);copy.position.set(0,0,0);copy.quaternion.identity();copy.updateMatrixWorld(true);await save(copy,'live-board.glb',true);};
+  window.__liveExportBoard=async()=>{neutralBoard();plank.name='teeter_plank';pads.forEach((p,i)=>p.name='teeter_pad_'+i);const copy=board.clone(true);copy.position.set(0,0,0);copy.quaternion.identity();copy.updateMatrixWorld(true);await save(copy,'live-board.glb',true);};
   window.__liveExportStage=async()=>{scene.updateMatrixWorld(true);const out=new T.Scene(),combined=new T.Matrix4(),m=new T.Matrix4(),c=new T.Color();let meshes=0,skipped=0;
    function add(o,matrix,mat){const g=o.geometry.clone();g.applyMatrix4(matrix);out.add(new T.Mesh(g,mat));meshes++;}
    scene.traverseVisible(o=>{if(!o.isMesh)return;for(let p=o;p;p=p.parent)if(p===board)return;const mats=Array.isArray(o.material)?o.material:[o.material];if(o.isSkinnedMesh||mats.some(m=>m.isShaderMaterial||m.isRawShaderMaterial)){skipped++;return;}if(mats.every(m=>m.visible===false))return;if(o.isInstancedMesh){for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);combined.multiplyMatrices(o.matrixWorld,m);let mat=o.material;if(o.instanceColor&&!Array.isArray(mat)){o.getColorAt(i,c);mat=mat.clone();if(mat.color)mat.color.multiply(c);}add(o,combined,mat);}}else add(o,o.matrixWorld,o.material);});
@@ -50,6 +50,6 @@ try{
  function glb(name){const b=fs.readFileSync('assets/'+name);assert.equal(b.readUInt32LE(0),0x46546c67);return JSON.parse(b.subarray(20,20+b.readUInt32LE(12)).toString());}
  const a=glb('live-artists.glb'),b=glb('live-board.glb');assert.ok(a.skins?.length>=2);assert.ok(!a.animations?.length,'Live asset must not contain recorded animation');
  for(let i=0;i<2;i++)for(const prefix of ['teeter_artist_','teeter_pivot_'])assert.equal(a.nodes.filter(n=>n.name===prefix+i).length,1);
- assert.ok(b.meshes.length>=3&&stage.meshes>20);assert.deepEqual(errors,[]);
+ for(const n of ['teeter_plank','teeter_pad_0','teeter_pad_1'])assert.equal(b.nodes.filter(v=>v.name===n).length,1);assert.ok(b.meshes.length>=3&&stage.meshes>20);assert.deepEqual(errors,[]);
  for(const n of ['teeter_bone_1_hair_anchor',...Array.from({length:6},(_,j)=>'teeter_hair_1_'+j)])assert.equal(a.nodes.filter(v=>v.name===n).length,1,'Missing hair node '+n);const report={...meta,stage,skins:a.skins.length,boardMeshes:b.meshes.length,hairSegments:6}; for(let i=0;i<2;i++){for(const k of ['l_arm','l_fore','l_hand','l_thigh','l_shin','l_foot','r_arm','r_fore','r_hand','r_thigh','r_shin','r_foot','head','hips'])assert.equal(a.nodes.filter(n=>n.name==='teeter_bone_'+i+'_'+k).length,1);}fs.writeFileSync('reports/live-assets.json',JSON.stringify(report,null,2));console.log('LIVE_ASSETS '+JSON.stringify(report));
 }finally{await browser.close();}
