@@ -1,0 +1,30 @@
+use bevy::prelude::*;
+use bevy::window::{WindowPlugin,PresentMode};
+use bevy::render::camera::Projection;
+mod reference_camera;
+fn main(){
+    App::new()
+    .insert_resource(ClearColor(Color::srgb_u8(16,19,25)))
+    .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:150.0,..default()})
+    .add_plugins(DefaultPlugins.set(WindowPlugin{primary_window:Some(Window{
+        title:"TEETER 0.71D-R001 | Arena visual reference".into(),
+        canvas:Some("#game".into()),fit_canvas_to_parent:true,present_mode:PresentMode::AutoVsync,..default()
+    }),..default()}))
+    .add_systems(Startup,setup)
+    .run();
+}
+fn setup(mut commands:Commands,assets:Res<AssetServer>){
+    let c=reference_camera::CAMERA;
+    commands.spawn((Camera3d::default(),Projection::Perspective(PerspectiveProjection{fov:c[7].to_radians(),near:0.1,far:100.0,..default()}),
+        Transform{translation:Vec3::new(c[0],c[1],c[2]),rotation:Quat::from_xyzw(c[3],c[4],c[5],c[6]),..default()}));
+    commands.spawn(SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("arena.glb"))));
+    // Initial light approximation. Original camera and captured mesh/material geometry are preserved;
+    // matching Three.js hemisphere, tone mapping, shadows and custom beams is a separate visual gate.
+    for (pos,color,lumens) in [
+        (Vec3::new(3.,7.,4.),Color::srgb_u8(255,225,184),1800.),
+        (Vec3::new(-4.,5.,-4.),Color::srgb_u8(141,186,255),2100.),
+        (Vec3::new(0.,6.,-5.),Color::srgb_u8(255,196,138),1250.)
+    ]{
+        commands.spawn((SpotLight{color,intensity:lumens,range:30.,outer_angle:0.55,inner_angle:0.1925,shadows_enabled:false,..default()},Transform::from_translation(pos).looking_at(Vec3::ZERO,Vec3::Y)));
+    }
+}

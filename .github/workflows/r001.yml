@@ -1,0 +1,63 @@
+name: Rust R001 reference and build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: andreasfalkswe-hue/teeter-graphics-lab
+          ref: 9871d058bf5f5307cb1212f89ad94de5b266d5a7
+          path: reference
+          persist-credentials: false
+      - run: |
+          test "$(git -C reference rev-parse HEAD)" = 9871d058bf5f5307cb1212f89ad94de5b266d5a7
+          test "$(git -C reference rev-parse HEAD:arena-play-071d-replay.html)" = 48f7f152cc4f5a1e738817614bffcdfbd9e7bf88
+          test "$(git -C reference rev-parse HEAD:arena-071d-cog.html)" = 9391a925dff112d2f450813f4bf1906fa26dc7c1
+          test "$(git -C reference rev-parse HEAD:environment-lab/shibuya-play-071d-replay.html)" = 20eb4a7927214b8fd27ad5af710c66c0399c6519
+          test "$(git -C reference rev-parse HEAD:environment-lab/island-play-071d-replay.html)" = 552070de5f7870da362d8a0e5a94f384c26c039b
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test --lib --no-default-features
+      - run: node tools/check-reference.mjs
+      - run: npm install --no-save playwright three@0.180.0 && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --directory reference >/tmp/reference-http.log 2>&1 &
+          node tools/capture-reference.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-arena
+          path: |
+            assets/arena.glb
+            src/reference_camera.rs
+            reports/
+  renderer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --release --target wasm32-unknown-unknown --features renderer --bin teeter-rust-edition
+      - run: |
+          VERSION=$(cargo tree --target wasm32-unknown-unknown --features renderer -i wasm-bindgen --depth 0 | head -1 | awk '{print $2}' | sed 's/^v//')
+          test -n "$VERSION"
+          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+          mkdir -p dist
+          wasm-bindgen target/wasm32-unknown-unknown/release/teeter-rust-edition.wasm --target web --out-dir dist --out-name teeter
+          cp web/index.html dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderer-wasm
+          path: dist/
