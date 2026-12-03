@@ -43,7 +43,7 @@ impl Default for Live{fn default()->Self{Self{round:Round::new(false,0.),gesture
 fn main(){
  let mut prefs=browser_session::preferences();prefs.env=Environment::Arena;prefs.mode=GameMode::Competition;prefs.camera=CameraMode::Dynamic;let timed=true;let env=prefs.env;let camera=prefs.camera;let session=SessionUi::new(prefs.clone());browser_session::install_audio(&prefs);browser_session::set_quality(prefs.quality);
  App::new().insert_resource(ClearColor(Color::srgb_u8(16,19,25)))
- .insert_resource(AmbientLight{color:Color::srgb_u8(184,207,255),brightness:210.0,..default()})
+ .insert_resource(AmbientLight{color:Color::srgb_u8(237,226,218),brightness:380.0,..default()})
  .insert_resource(DirectionalLightShadowMap{size:1024})
  .insert_resource(Live{round:Round::new(timed,0.),..Default::default()}).init_resource::<PoseScene>().init_resource::<Perf>().insert_resource(session)
  .insert_resource(SelectedEnvironment(env))
@@ -52,15 +52,15 @@ fn main(){
  .add_systems(Startup,setup).add_systems(Update,(live,animate_board,animate_rig,camera_update,session_update,quality_update,frame_report).chain()).run();
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>,mut meshes:ResMut<Assets<Mesh>>,mut materials:ResMut<Assets<StandardMaterial>>,mut clear:ResMut<ClearColor>){
- *clear=ClearColor(Color::srgb_u8(12,16,24));info!("TEETER_ENV_SELECTED arena asset=H001 procedural stage");
+ *clear=ClearColor(Color::srgb_u8(12,16,24));info!("TEETER_ENV_SELECTED arena asset=H002 procedural stage");
  commands.spawn(SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("live-artists.glb"))));
  commands.spawn((LiveBoard,Transform::from_xyz(0.,0.72,0.),SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("live-board.glb")))));
  hero_stage::build(&mut commands,&mut meshes,&mut materials);commands.spawn(LiveStage);
  let v=hero_camera::framing(390.,844.,0.);
- commands.spawn((LiveCamera,Camera3d::default(),Camera{hdr:true,..default()},Msaa::Off,Tonemapping::AcesFitted,Exposure{ev100:8.0},Projection::Perspective(PerspectiveProjection{fov:v.fov.to_radians(),near:0.1,far:75.,..default()}),Transform::from_translation(Vec3::from_array(v.eye)).looking_at(Vec3::from_array(v.target),Vec3::Y)));
- commands.spawn((DirectionalLight{color:Color::srgb_u8(255,235,207),illuminance:3600.,shadows_enabled:true,..default()},CascadeShadowConfigBuilder{num_cascades:1,first_cascade_far_bound:18.,maximum_distance:28.,..default()}.build(),Transform::from_xyz(4.,9.,6.).looking_at(Vec3::ZERO,Vec3::Y)));
- commands.spawn((DirectionalLight{color:Color::srgb_u8(155,205,255),illuminance:1800.,shadows_enabled:false,..default()},Transform::from_xyz(-4.,5.,-6.).looking_at(Vec3::ZERO,Vec3::Y)));
- commands.spawn((SpotLight{color:Color::srgb_u8(255,187,115),intensity:40000.,range:20.,outer_angle:0.65,inner_angle:0.40,shadows_enabled:false,..default()},Transform::from_xyz(-5.,7.,4.).looking_at(Vec3::new(0.,1.4,0.),Vec3::Y)));
+ commands.spawn((LiveCamera,Camera3d::default(),Camera{hdr:true,..default()},Msaa::Sample2,Tonemapping::AcesFitted,Exposure{ev100:7.0},Projection::Perspective(PerspectiveProjection{fov:v.fov.to_radians(),near:0.1,far:75.,..default()}),Transform::from_translation(Vec3::from_array(v.eye)).looking_at(Vec3::from_array(v.target),Vec3::Y)));
+ commands.spawn((DirectionalLight{color:Color::srgb_u8(255,241,222),illuminance:5600.,shadows_enabled:true,..default()},CascadeShadowConfigBuilder{num_cascades:1,first_cascade_far_bound:18.,maximum_distance:28.,..default()}.build(),Transform::from_xyz(4.,9.,6.).looking_at(Vec3::ZERO,Vec3::Y)));
+ commands.spawn((DirectionalLight{color:Color::srgb_u8(185,217,255),illuminance:2600.,shadows_enabled:false,..default()},Transform::from_xyz(-4.,5.,-6.).looking_at(Vec3::ZERO,Vec3::Y)));
+ commands.spawn((SpotLight{color:Color::srgb_u8(255,187,115),intensity:50000.,range:20.,outer_angle:0.65,inner_angle:0.40,shadows_enabled:false,..default()},Transform::from_xyz(-5.,7.,4.).looking_at(Vec3::new(0.,1.4,0.),Vec3::Y)));
 }
 fn live(mut s:ResMut<Live>,ui:Res<SessionUi>,time:Res<Time<Real>>,windows:Query<&Window,With<PrimaryWindow>>,mut touches:EventReader<TouchInput>,mouse:Res<ButtonInput<MouseButton>>,
  mut nodes:Query<(&Name,&mut Transform),Without<LiveBoard>>,mut board:Query<(&mut Transform,Option<&Children>),With<LiveBoard>>,stage:Query<Entity,With<LiveStage>>){
