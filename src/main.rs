@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use bevy::window::{WindowPlugin,PresentMode};
 use bevy::render::camera::Projection;
+use bevy::gltf::GltfAssetLabel;
 mod reference_camera;
 fn main(){
     App::new()
@@ -11,6 +12,7 @@ fn main(){
         canvas:Some("#game".into()),fit_canvas_to_parent:true,present_mode:PresentMode::AutoVsync,..default()
     }),..default()}))
     .add_systems(Startup,setup)
+    .add_systems(Update,report_loaded)
     .run();
 }
 fn setup(mut commands:Commands,assets:Res<AssetServer>){
@@ -28,3 +30,5 @@ fn setup(mut commands:Commands,assets:Res<AssetServer>){
         commands.spawn((SpotLight{color,intensity:lumens,range:30.,outer_angle:0.55,inner_angle:0.1925,shadows_enabled:false,..default()},Transform::from_translation(pos).looking_at(Vec3::ZERO,Vec3::Y)));
     }
 }
+
+fn report_loaded(meshes:Query<&Mesh3d>,mut sent:Local<bool>){if !*sent&&meshes.iter().count()>20{*sent=true;info!("TEETER_SCENE_READY {}",meshes.iter().count());}}

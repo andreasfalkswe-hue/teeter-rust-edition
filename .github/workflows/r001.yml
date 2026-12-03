@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: rust-r001-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -42,22 +45,38 @@ jobs:
             src/reference_camera.rs
             reports/
   renderer:
+    needs: reference
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: reference-arena
+          path: .
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --release --target wasm32-unknown-unknown --features renderer --bin teeter-rust-edition
       - run: |
-          VERSION=$(cargo tree --target wasm32-unknown-unknown --features renderer -i wasm-bindgen --depth 0 | head -1 | awk '{print $2}' | sed 's/^v//')
+          VERSION=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"]=="wasm-bindgen"))')
           test -n "$VERSION"
           cargo install wasm-bindgen-cli --version "$VERSION" --locked
           mkdir -p dist
           wasm-bindgen target/wasm32-unknown-unknown/release/teeter-rust-edition.wasm --target web --out-dir dist --out-name teeter
           cp web/index.html dist/
+          mkdir -p dist/assets
+          cp assets/arena.glb dist/assets/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright pngjs && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8766 --directory dist >/tmp/rust-http.log 2>&1 &
+          node tools/check-render.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: renderer-wasm
-          path: dist/
+          path: |
+            dist/
+            reports/rust-arena.png

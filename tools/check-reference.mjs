@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const src=fs.readFileSync('reference/arena-play-071d-replay.html','utf8');
-const anchor=src.match(/const G=9\.81,L=2\.2,H=\.72,surface=\.0745;const limit=[^;]+;const smooth=[^;]+;const foot=[^;]+;/);
+const anchor=src.match(/const G=9\.81,L=2\.2,H=\.72,surface=\.0745;[\s\S]*?const foot=\(x,angle,flex=0\)=>new T\.Vector3\([^;]+\);/);
 assert.ok(anchor,'Reference constants changed');
 const duration=src.match(/g\.duration=(.*?);g\.momentum=(.*?);/);
 assert.ok(duration,'Reference launch equations changed');
